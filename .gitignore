@@ -1,0 +1,21 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+
+# Env / secrets
+.env
+.env.local
+*.local
+
+# Dependencies / build (project-specific)
+node_modules/
+dist/
+build/
+
+# Downloaded reference material (not part of the framework)
+ACCESSIBILITY.md-main/
+*.zip
