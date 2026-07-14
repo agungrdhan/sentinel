@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import {
+  buildComponentSetsRequest,
+  buildComponentsRequest,
   buildFileNameRequest,
+  buildStylesRequest,
   classifyFigmaRestError,
+  isCatalogFresh,
+  parseComponentsCatalog,
   parseFigmaFileKey,
-  parseFileName
+  parseFileName,
+  parseStylesCatalog
 } from './figmarest';
 
 describe('Figma REST access (P2 FR-11 / AGU-22)', () => {
@@ -53,6 +59,66 @@ describe('Figma REST access (P2 FR-11 / AGU-22)', () => {
       expect(parseFileName({})).toBeNull();
       expect(parseFileName(null)).toBeNull();
       expect(parseFileName({ name: 42 })).toBeNull();
+    });
+  });
+
+  // P2 FR-12 (AGU-23): full published catalog.
+  describe('catalog requests', () => {
+    test('styles, components, and component_sets endpoints with the token header', () => {
+      expect(buildStylesRequest('K1', 't').url).toBe('https://api.figma.com/v1/files/K1/styles');
+      expect(buildComponentsRequest('K1', 't').url).toBe('https://api.figma.com/v1/files/K1/components');
+      expect(buildComponentSetsRequest('K1', 't').url).toBe(
+        'https://api.figma.com/v1/files/K1/component_sets'
+      );
+      expect(buildStylesRequest('K1', 'tok').headers['X-Figma-Token']).toBe('tok');
+    });
+  });
+
+  describe('parseStylesCatalog', () => {
+    test('extracts key/name/styleType from the REST envelope', () => {
+      const catalog = parseStylesCatalog({
+        meta: {
+          styles: [
+            { key: 's1', name: 'color/primary', style_type: 'FILL' },
+            { key: 's2', name: 'type/body', style_type: 'TEXT' }
+          ]
+        }
+      });
+      expect(catalog).toEqual([
+        { key: 's1', name: 'color/primary', styleType: 'FILL' },
+        { key: 's2', name: 'type/body', styleType: 'TEXT' }
+      ]);
+    });
+
+    test('unexpected shapes yield an empty catalog', () => {
+      expect(parseStylesCatalog({})).toEqual([]);
+      expect(parseStylesCatalog(null)).toEqual([]);
+    });
+  });
+
+  describe('parseComponentsCatalog', () => {
+    test('extracts key/name from components and component_sets envelopes', () => {
+      expect(
+        parseComponentsCatalog({ meta: { components: [{ key: 'c1', name: 'Button/Primary' }] } })
+      ).toEqual([{ key: 'c1', name: 'Button/Primary' }]);
+      expect(
+        parseComponentsCatalog({ meta: { component_sets: [{ key: 'cs1', name: 'Button' }] } })
+      ).toEqual([{ key: 'cs1', name: 'Button' }]);
+    });
+
+    test('skips malformed entries', () => {
+      expect(
+        parseComponentsCatalog({ meta: { components: [{ key: 'c1' }, { key: 'c2', name: 'Ok' }] } })
+      ).toEqual([{ key: 'c2', name: 'Ok' }]);
+    });
+  });
+
+  describe('isCatalogFresh (15-minute TTL for REST rate limits)', () => {
+    test('fresh within the TTL, stale after it', () => {
+      const now = 1_000_000_000;
+      expect(isCatalogFresh(now - 14 * 60 * 1000, now)).toBe(true);
+      expect(isCatalogFresh(now - 16 * 60 * 1000, now)).toBe(false);
+      expect(isCatalogFresh(undefined, now)).toBe(false);
     });
   });
 

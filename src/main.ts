@@ -2,10 +2,17 @@
 import { toScannable, type FigmaLikeNode } from './core/adapter';
 import { scanConsistency } from './core/consistency';
 import {
+  buildComponentSetsRequest,
+  buildComponentsRequest,
   buildFileNameRequest,
+  buildStylesRequest,
   classifyFigmaRestError,
+  isCatalogFresh,
+  parseComponentsCatalog,
   parseFigmaFileKey,
-  parseFileName
+  parseFileName,
+  parseStylesCatalog,
+  type DsCatalog
 } from './core/figmarest';
 import { normalizeLibraryLabel, summarizeIngestion } from './core/ingestion';
 import {
@@ -174,6 +181,8 @@ async function runIngestion(): Promise<void> {
   } catch (error) {
     post({ type: 'ingestion:error', message: errorMessage(error, 'Could not read the design system.') });
   }
+  // FR-12: the REST catalog follows separately so the 5s counts budget holds.
+  void refreshDsCatalog();
 }
 
 interface LibraryVariableValue {
@@ -421,6 +430,7 @@ async function testAndSaveDsSource(url: string, token: string): Promise<void> {
     await figma.clientStorage.setAsync(DS_SOURCE_KEY, { fileKey, fileName, token: token.trim() });
     await postSettingsState();
     post({ type: 'ds-source:test-result', ok: true, message: `Connected — reading “${fileName}”. Source saved.` });
+    void refreshDsCatalog();
   } else {
     const error = classifyFigmaRestError(status);
     post({ type: 'ds-source:test-result', ok: false, message: error.message, hint: error.hint });
@@ -429,7 +439,68 @@ async function testAndSaveDsSource(url: string, token: string): Promise<void> {
 
 async function clearDsSource(): Promise<void> {
   await figma.clientStorage.deleteAsync(DS_SOURCE_KEY);
+  await figma.clientStorage.deleteAsync(DS_CATALOG_KEY);
+  post({ type: 'ds-catalog:result', catalog: null, fromCache: false });
   await postSettingsState();
+}
+
+/* ---- P2 FR-12: full published catalog (name + styles + components) ---- */
+
+const DS_CATALOG_KEY = 'sentinel.dsCatalog';
+const CATALOG_TIMEOUT_MS = 15000;
+
+async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
+  const [nameRes, stylesRes, componentsRes, setsRes] = await Promise.all([
+    doFetch(buildFileNameRequest(source.fileKey, source.token)),
+    doFetch(buildStylesRequest(source.fileKey, source.token)),
+    doFetch(buildComponentsRequest(source.fileKey, source.token)),
+    doFetch(buildComponentSetsRequest(source.fileKey, source.token))
+  ]);
+  for (const response of [nameRes, stylesRes, componentsRes, setsRes]) {
+    if (response.status === null || response.status < 200 || response.status >= 300) {
+      const error = classifyFigmaRestError(response.status);
+      throw new Error(`${error.message} ${error.hint}`);
+    }
+  }
+  return {
+    fileKey: source.fileKey,
+    fileName: parseFileName(nameRes.json) ?? source.fileName,
+    fetchedAt: Date.now(),
+    styles: parseStylesCatalog(stylesRes.json),
+    components: parseComponentsCatalog(componentsRes.json),
+    componentSets: parseComponentsCatalog(setsRes.json)
+  };
+}
+
+/**
+ * Read (or reuse) the DS catalog. Failures degrade to the Plugin-API
+ * signals with a notice — never a hard ingestion failure (AGU-23 AC).
+ */
+async function refreshDsCatalog(): Promise<void> {
+  const source = await loadDsSource();
+  if (!source) return;
+
+  const cached = (await figma.clientStorage.getAsync(DS_CATALOG_KEY)) as DsCatalog | undefined;
+  if (cached && cached.fileKey === source.fileKey && isCatalogFresh(cached.fetchedAt, Date.now())) {
+    post({ type: 'ds-catalog:result', catalog: cached, fromCache: true });
+    return;
+  }
+
+  try {
+    const catalog = await withTimeout(
+      fetchDsCatalog(source),
+      CATALOG_TIMEOUT_MS,
+      'Reading the design system catalog'
+    );
+    await figma.clientStorage.setAsync(DS_CATALOG_KEY, catalog);
+    post({ type: 'ds-catalog:result', catalog, fromCache: false });
+  } catch (error) {
+    post({
+      type: 'ds-catalog:error',
+      message: errorMessage(error, 'Could not read the design system catalog.'),
+      hint: 'Showing Plugin-API detection instead — check the DS source in Settings.'
+    });
+  }
 }
 
 interface FetchOutcome {
