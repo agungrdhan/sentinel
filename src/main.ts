@@ -37,8 +37,10 @@ import {
   buildEvalRequest,
   buildTestRequest,
   classifyProviderError,
+  evalExportScale,
   maskKey,
   parseEvalText,
+  parseProviderErrorMessage,
   PROVIDERS,
   type HttpRequest,
   type ProviderId
@@ -565,7 +567,7 @@ async function doFetch(request: HttpRequest): Promise<FetchOutcome> {
 /** Test the key against the provider; persist only when it works. */
 async function testAndSave(provider: ProviderId, key: string): Promise<void> {
   post({ type: 'settings:testing' });
-  const { status } = await doFetch(buildTestRequest(provider, key));
+  const { status, json } = await doFetch(buildTestRequest(provider, key));
   if (status !== null && status >= 200 && status < 300) {
     await figma.clientStorage.setAsync(SETTINGS_KEY, { provider, key });
     await postSettingsState();
@@ -573,7 +575,13 @@ async function testAndSave(provider: ProviderId, key: string): Promise<void> {
     post({ type: 'settings:test-result', ok: true, message: `Connected — ${label} reachable. Key saved.` });
   } else {
     const error = classifyProviderError(status);
-    post({ type: 'settings:test-result', ok: false, message: error.message, hint: error.hint });
+    const providerMessage = parseProviderErrorMessage(json);
+    post({
+      type: 'settings:test-result',
+      ok: false,
+      message: providerMessage ? `${error.message} ${providerMessage}` : error.message,
+      hint: error.hint
+    });
   }
 }
 
@@ -585,7 +593,8 @@ async function clearSettings(): Promise<void> {
 /* ---------------- FR-04 + FR-07: evaluation pipeline ---------------- */
 
 const HEURISTIC_TIMEOUT_MS = 90000;
-const EVAL_EXPORT_WIDTH_PX = 1024;
+/** Providers reject oversized payloads; stay well under (AGU-34). */
+const EVAL_MAX_IMAGE_BYTES = 4.5 * 1024 * 1024;
 
 /** Frame of the evaluation in flight, for consent + retry. */
 let pendingHeuristicFrameId: string | null = null;
@@ -593,17 +602,33 @@ let pendingHeuristicFrameId: string | null = null;
 async function runHeuristics(frame: SceneNode, settings: StoredSettings): Promise<void> {
   post({ type: 'heuristic:running' });
   try {
-    const bytes = await (frame as ExportMixin).exportAsync({
+    // AGU-34: bound the LONG edge (a fixed width let tall frames exceed
+    // provider dimension limits), and halve once more if the payload is
+    // still over the size ceiling.
+    let scale = evalExportScale(frame.width, frame.height);
+    let bytes = await (frame as ExportMixin).exportAsync({
       format: 'PNG',
-      constraint: { type: 'WIDTH', value: EVAL_EXPORT_WIDTH_PX }
+      constraint: { type: 'SCALE', value: scale }
     });
+    if (bytes.length > EVAL_MAX_IMAGE_BYTES) {
+      scale = scale / 2;
+      bytes = await (frame as ExportMixin).exportAsync({
+        format: 'PNG',
+        constraint: { type: 'SCALE', value: scale }
+      });
+    }
     const imageBase64 = figma.base64Encode(bytes);
     const request = buildEvalRequest(settings.provider, settings.key, imageBase64, buildHeuristicPrompt());
     const { status, json } = await withTimeout(doFetch(request), HEURISTIC_TIMEOUT_MS, 'The AI evaluation');
 
     if (status === null || status < 200 || status >= 300) {
       const error = classifyProviderError(status);
-      post({ type: 'heuristic:error', message: error.message, hint: error.hint });
+      const providerMessage = parseProviderErrorMessage(json);
+      post({
+        type: 'heuristic:error',
+        message: providerMessage ? `${error.message} ${providerMessage}` : error.message,
+        hint: error.hint
+      });
       return;
     }
     const text = parseEvalText(settings.provider, json);

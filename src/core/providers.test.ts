@@ -3,8 +3,10 @@ import {
   buildEvalRequest,
   buildTestRequest,
   classifyProviderError,
+  evalExportScale,
   maskKey,
   parseEvalText,
+  parseProviderErrorMessage,
   PROVIDERS
 } from './providers';
 
@@ -108,7 +110,7 @@ describe('providers (FR-10 / AGU-14, FR-07 / AGU-11)', () => {
   });
 
   describe('classifyProviderError', () => {
-    test('maps status codes to the four AC error kinds with hints', () => {
+    test('maps status codes to the error kinds with hints', () => {
       expect(classifyProviderError(401)).toMatchObject({ kind: 'invalid-key' });
       expect(classifyProviderError(403)).toMatchObject({ kind: 'invalid-key' });
       expect(classifyProviderError(429)).toMatchObject({ kind: 'rate-limited' });
@@ -117,12 +119,51 @@ describe('providers (FR-10 / AGU-14, FR-07 / AGU-11)', () => {
       expect(classifyProviderError(500)).toMatchObject({ kind: 'server' });
     });
 
+    // AGU-34: a 400 is OUR request being rejected, not a provider outage —
+    // "try again shortly" was a lie for identical input.
+    test('400 is classified as a rejected request, not a retryable server error', () => {
+      const error = classifyProviderError(400);
+      expect(error.kind).toBe('bad-request');
+      expect(error.hint).not.toMatch(/try again shortly/i);
+    });
+
     test('every classification carries a remediation hint', () => {
-      for (const status of [401, 429, 404, 500, null]) {
+      for (const status of [400, 401, 429, 404, 500, null]) {
         const result = classifyProviderError(status);
         expect(result.message.length).toBeGreaterThan(0);
         expect(result.hint.length).toBeGreaterThan(0);
       }
+    });
+  });
+
+  // AGU-34: surface the provider's own explanation instead of discarding it.
+  describe('parseProviderErrorMessage', () => {
+    test('extracts error.message from all three provider envelopes', () => {
+      expect(
+        parseProviderErrorMessage({ error: { message: 'image exceeds 8000 pixels' } })
+      ).toBe('image exceeds 8000 pixels');
+      expect(parseProviderErrorMessage({ error: { message: 'Invalid model' } })).toBe('Invalid model');
+    });
+
+    test('unexpected shapes return null', () => {
+      expect(parseProviderErrorMessage(null)).toBeNull();
+      expect(parseProviderErrorMessage({})).toBeNull();
+      expect(parseProviderErrorMessage({ error: 'string' })).toBeNull();
+      expect(parseProviderErrorMessage({ error: { message: 42 } })).toBeNull();
+    });
+  });
+
+  // AGU-34: bound the export's LONG edge — a 1024px-wide export of a tall
+  // scrolling frame can exceed provider dimension/payload limits (400).
+  describe('evalExportScale', () => {
+    test('scales the long edge down to the cap', () => {
+      expect(evalExportScale(1024, 8192)).toBeCloseTo(1568 / 8192, 5);
+      expect(evalExportScale(4000, 1000)).toBeCloseTo(1568 / 4000, 5);
+    });
+
+    test('never upscales small frames', () => {
+      expect(evalExportScale(375, 812)).toBe(1);
+      expect(evalExportScale(1568, 1568)).toBe(1);
     });
   });
 });

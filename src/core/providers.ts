@@ -174,10 +174,32 @@ export function parseEvalText(provider: ProviderId, response: unknown): string |
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
+/**
+ * AGU-34: all three providers wrap failures as { error: { message } } —
+ * surface their own explanation instead of discarding it.
+ */
+export function parseProviderErrorMessage(response: unknown): string | null {
+  const message = (response as { error?: { message?: unknown } } | null)?.error?.message;
+  return typeof message === 'string' && message.length > 0 ? message : null;
+}
+
+/**
+ * AGU-34: bound the eval export's long edge. 1568px is comfortably inside
+ * every provider's dimension/payload limits and enough detail for a
+ * heuristic read; never upscale.
+ */
+export const EVAL_MAX_LONG_EDGE_PX = 1568;
+
+export function evalExportScale(width: number, height: number): number {
+  const longEdge = Math.max(width, height);
+  return longEdge <= EVAL_MAX_LONG_EDGE_PX ? 1 : EVAL_MAX_LONG_EDGE_PX / longEdge;
+}
+
 export type ProviderErrorKind =
   | 'invalid-key'
   | 'rate-limited'
   | 'model-unavailable'
+  | 'bad-request'
   | 'network'
   | 'server';
 
@@ -215,6 +237,13 @@ export function classifyProviderError(status: number | null): ProviderError {
       kind: 'model-unavailable',
       message: 'Model unavailable (404).',
       hint: 'Your key may not have access to the vision model this plugin uses.'
+    };
+  }
+  if (status === 400) {
+    return {
+      kind: 'bad-request',
+      message: 'The provider rejected the request (400).',
+      hint: 'Usually an oversized screen image or unsupported input — the provider’s message above has the specifics.'
     };
   }
   return {
