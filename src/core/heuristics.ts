@@ -23,10 +23,13 @@ export const HEURISTICS: Heuristic[] = [
 ];
 
 const MARKERS: Record<string, string> = {
-  H1: 'active navigation states, loading indicators, progress bars, status badges',
+  // H1/H4 carry control-level cues (AGU-17): a static screen can still reveal
+  // whether actions get immediate visible feedback (pressed/hover treatments,
+  // per-action status) and whether controls afford interaction at all.
+  H1: 'active navigation states, loading indicators, progress bars, status badges; immediate visible feedback for every user action — pressed/hover state treatments, per-action confirmations, and a perceivable response when a click changes nothing on screen',
   H2: 'plain-language microcopy, recognizable icons, logical sequence layout',
   H3: 'visible close buttons on modals, Cancel triggers, back buttons, undo/redo',
-  H4: 'consistent primary-action placement, typography hierarchy, uniform components',
+  H4: 'consistent primary-action placement, typography hierarchy, uniform components; affordance — interactive elements must look clickable (buttons visually distinct from static chips or labels, consistent interactive styling)',
   H5: 'disabled submit until valid, inline validation, warnings before destructive actions',
   H6: 'visible filters, field placeholders, history chips, contextual tooltips',
   H7: 'shortcuts, bulk actions, favorites, templates, configurable views',

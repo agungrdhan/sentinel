@@ -35,6 +35,20 @@ describe('heuristics (FR-07 / AGU-11, per standards/Heuristic-Evaluation-AI-Guid
       expect(prompt).toContain('4');
       expect(prompt).toContain('JSON');
     });
+
+    // AGU-17: the rubric must teach control-level feedback and affordance —
+    // the blind spot that let our own dead-looking buttons pass review.
+    test('H1 marker demands immediate, control-level feedback for user actions', () => {
+      const prompt = buildHeuristicPrompt();
+      expect(prompt).toMatch(/immediate .*feedback|feedback .*every user action/i);
+      expect(prompt).toMatch(/pressed|hover/i);
+    });
+
+    test('H4 marker demands that interactive elements look interactive (affordance)', () => {
+      const prompt = buildHeuristicPrompt();
+      expect(prompt).toMatch(/affordance/i);
+      expect(prompt).toMatch(/look (clickable|interactive|pressable)/i);
+    });
   });
 
   describe('computeUHS (penalty-weighted, min 0)', () => {
