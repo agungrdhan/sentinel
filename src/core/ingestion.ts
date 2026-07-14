@@ -11,15 +11,28 @@ export function summarizeIngestion(input: IngestionInput): IngestionSummary {
   for (const collection of input.libraryCollections) {
     if (!libraryNames.includes(collection.libraryName)) libraryNames.push(collection.libraryName);
   }
+
+  // Variables are the strongest signal; remote usage covers styles/components-
+  // only libraries, which publish no variable collections at all (AGU-20).
+  const detection =
+    input.libraryCollections.length > 0
+      ? 'variables'
+      : input.remoteStylesInUse + input.remoteComponentsInUse > 0
+        ? 'usage'
+        : 'none';
+
   return {
-    status: input.libraryCollections.length > 0 ? 'ready' : 'no-library',
+    status: detection === 'none' ? 'no-library' : 'ready',
+    detection,
     libraryNames,
     counts: {
       libraryCollections: input.libraryCollections.length,
       localPaintStyles: input.localPaintStyles.length,
       localTextStyles: input.localTextStyles.length,
       localEffectStyles: input.localEffectStyles.length,
-      localComponents: input.localComponents.length
+      localComponents: input.localComponents.length,
+      remoteStylesInUse: input.remoteStylesInUse,
+      remoteComponentsInUse: input.remoteComponentsInUse
     }
   };
 }

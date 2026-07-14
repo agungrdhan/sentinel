@@ -16,13 +16,24 @@ export interface IngestionInput {
   localTextStyles: NamedItem[];
   localEffectStyles: NamedItem[];
   localComponents: NamedItem[];
+  /**
+   * AGU-20: usage signals. The Plugin API can't enumerate enabled libraries —
+   * variable collections are the only listable signal — so styles/components-
+   * only libraries are detected by remote styles/instances used in the file.
+   */
+  remoteStylesInUse: number;
+  remoteComponentsInUse: number;
 }
 
 export type IngestionStatus = 'ready' | 'no-library';
 
+/** How the library was detected (AGU-20). */
+export type LibraryDetection = 'variables' | 'usage' | 'none';
+
 /** FR-01 output: counts + whether the guided empty state must show. */
 export interface IngestionSummary {
   status: IngestionStatus;
+  detection: LibraryDetection;
   /** Enabled library names, de-duplicated — shown so users can verify the read (AGU-16). */
   libraryNames: string[];
   counts: {
@@ -31,6 +42,8 @@ export interface IngestionSummary {
     localTextStyles: number;
     localEffectStyles: number;
     localComponents: number;
+    remoteStylesInUse: number;
+    remoteComponentsInUse: number;
   };
 }
 
