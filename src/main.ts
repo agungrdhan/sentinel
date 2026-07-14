@@ -11,6 +11,17 @@ import {
   type ComponentRow,
   type TokenRow
 } from './core/inspection';
+import { buildHeuristicPrompt, parseHeuristicResponse } from './core/heuristics';
+import {
+  buildEvalRequest,
+  buildTestRequest,
+  classifyProviderError,
+  maskKey,
+  parseEvalText,
+  PROVIDERS,
+  type HttpRequest,
+  type ProviderId
+} from './core/providers';
 import { isEvaluationTarget, listScreens } from './core/selection';
 import type { PluginToUi, ScreenItem, UiToPlugin } from './shared/messages';
 
@@ -200,7 +211,148 @@ function reportSelection(): void {
   });
 }
 
-function runScan(): void {
+/* ---------------- FR-10: settings (clientStorage only) ---------------- */
+
+const SETTINGS_KEY = 'sentinel.settings';
+const CONSENT_KEY = 'sentinel.aiConsent';
+
+interface StoredSettings {
+  provider: ProviderId;
+  key: string;
+}
+
+async function loadSettings(): Promise<StoredSettings | null> {
+  const stored = (await figma.clientStorage.getAsync(SETTINGS_KEY)) as StoredSettings | undefined;
+  return stored && stored.key ? stored : null;
+}
+
+async function postSettingsState(): Promise<void> {
+  const stored = await loadSettings();
+  post({
+    type: 'settings:state',
+    settings: {
+      provider: stored?.provider ?? 'anthropic',
+      maskedKey: stored ? maskKey(stored.key) : null
+    }
+  });
+}
+
+interface FetchOutcome {
+  status: number | null;
+  json: unknown;
+}
+
+async function doFetch(request: HttpRequest): Promise<FetchOutcome> {
+  try {
+    const response = await fetch(request.url, {
+      method: request.method,
+      headers: request.headers,
+      body: request.body
+    });
+    const json = await response.json().catch(() => null);
+    return { status: response.status, json };
+  } catch {
+    return { status: null, json: null };
+  }
+}
+
+/** Test the key against the provider; persist only when it works. */
+async function testAndSave(provider: ProviderId, key: string): Promise<void> {
+  post({ type: 'settings:testing' });
+  const { status } = await doFetch(buildTestRequest(provider, key));
+  if (status !== null && status >= 200 && status < 300) {
+    await figma.clientStorage.setAsync(SETTINGS_KEY, { provider, key });
+    await postSettingsState();
+    const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
+    post({ type: 'settings:test-result', ok: true, message: `Connected — ${label} reachable. Key saved.` });
+  } else {
+    const error = classifyProviderError(status);
+    post({ type: 'settings:test-result', ok: false, message: error.message, hint: error.hint });
+  }
+}
+
+async function clearSettings(): Promise<void> {
+  await figma.clientStorage.deleteAsync(SETTINGS_KEY);
+  await postSettingsState();
+}
+
+/* ---------------- FR-04 + FR-07: evaluation pipeline ---------------- */
+
+const HEURISTIC_TIMEOUT_MS = 90000;
+const EVAL_EXPORT_WIDTH_PX = 1024;
+
+/** Frame of the evaluation in flight, for consent + retry. */
+let pendingHeuristicFrameId: string | null = null;
+
+async function runHeuristics(frame: SceneNode, settings: StoredSettings): Promise<void> {
+  post({ type: 'heuristic:running' });
+  try {
+    const bytes = await (frame as ExportMixin).exportAsync({
+      format: 'PNG',
+      constraint: { type: 'WIDTH', value: EVAL_EXPORT_WIDTH_PX }
+    });
+    const imageBase64 = figma.base64Encode(bytes);
+    const request = buildEvalRequest(settings.provider, settings.key, imageBase64, buildHeuristicPrompt());
+    const { status, json } = await withTimeout(doFetch(request), HEURISTIC_TIMEOUT_MS, 'The AI evaluation');
+
+    if (status === null || status < 200 || status >= 300) {
+      const error = classifyProviderError(status);
+      post({ type: 'heuristic:error', message: error.message, hint: error.hint });
+      return;
+    }
+    const text = parseEvalText(settings.provider, json);
+    if (text === null) {
+      post({
+        type: 'heuristic:error',
+        message: 'The provider returned an unexpected response.',
+        hint: 'Retry — AI output varies between runs.'
+      });
+      return;
+    }
+    const parsed = parseHeuristicResponse(text);
+    if (!parsed.ok) {
+      post({ type: 'heuristic:error', message: parsed.error, hint: 'Retry — AI output varies between runs.' });
+      return;
+    }
+    post({ type: 'heuristic:result', evaluation: parsed.evaluation });
+  } catch (error) {
+    post({
+      type: 'heuristic:error',
+      message: errorMessage(error, 'The AI evaluation failed.'),
+      hint: 'Retry, or check your key in Settings.'
+    });
+  }
+}
+
+async function startHeuristicsForFrame(frame: SceneNode): Promise<void> {
+  pendingHeuristicFrameId = frame.id;
+  const settings = await loadSettings();
+  if (!settings) {
+    post({ type: 'heuristic:skipped', reason: 'not-configured' });
+    return;
+  }
+  const consent = (await figma.clientStorage.getAsync(CONSENT_KEY)) as boolean | undefined;
+  if (!consent) {
+    // NFR: the user is informed before the screen image is first sent.
+    const label = PROVIDERS.find((p) => p.id === settings.provider)?.label ?? settings.provider;
+    post({ type: 'heuristic:consent-needed', providerLabel: label });
+    return;
+  }
+  await runHeuristics(frame, settings);
+}
+
+async function resumeHeuristics(): Promise<void> {
+  if (!pendingHeuristicFrameId) return;
+  const frame = (await figma.getNodeByIdAsync(pendingHeuristicFrameId)) as SceneNode | null;
+  const settings = await loadSettings();
+  if (!frame || !settings) {
+    post({ type: 'heuristic:skipped', reason: 'not-configured' });
+    return;
+  }
+  await runHeuristics(frame, settings);
+}
+
+async function runEvaluation(): Promise<void> {
   const frame = selectedFrame();
   if (!frame) {
     post({ type: 'scan:error', message: 'Select a frame to evaluate.' });
@@ -208,11 +360,14 @@ function runScan(): void {
   }
   post({ type: 'scan:running', frameName: frame.name });
   try {
+    // Deterministic consistency scan first — never blocked by the AI path.
     const result = scanConsistency(toScannable(frame as unknown as FigmaLikeNode, figma.mixed));
     post({ type: 'scan:result', frameName: frame.name, result });
   } catch (error) {
     post({ type: 'scan:error', message: errorMessage(error, 'The scan failed unexpectedly.') });
+    return;
   }
+  await startHeuristicsForFrame(frame);
 }
 
 figma.ui.onmessage = (message: UiToPlugin) => {
@@ -230,7 +385,26 @@ figma.ui.onmessage = (message: UiToPlugin) => {
       void selectScreen(message.id);
       break;
     case 'scan:run':
-      runScan();
+      void runEvaluation();
+      break;
+    case 'settings:get':
+      void postSettingsState();
+      break;
+    case 'settings:save-and-test':
+      void testAndSave(message.provider, message.key);
+      break;
+    case 'settings:clear':
+      void clearSettings();
+      break;
+    case 'heuristic:consent':
+      if (message.granted) {
+        void figma.clientStorage.setAsync(CONSENT_KEY, true).then(resumeHeuristics);
+      } else {
+        post({ type: 'heuristic:skipped', reason: 'declined' });
+      }
+      break;
+    case 'heuristic:retry':
+      void resumeHeuristics();
       break;
   }
 };

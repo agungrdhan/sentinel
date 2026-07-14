@@ -7,6 +7,11 @@
   "editorType": ["figma"],
   "documentAccess": "dynamic-page",
   "networkAccess": {
-    "allowedDomains": ["none"]
+    "allowedDomains": [
+      "https://api.anthropic.com",
+      "https://api.openai.com",
+      "https://generativelanguage.googleapis.com"
+    ],
+    "reasoning": "BYO-key heuristic evaluation: the selected screen image is sent only to the user's chosen AI provider over HTTPS (FR-07/FR-10)."
   }
 }
