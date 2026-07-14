@@ -15,6 +15,7 @@ Thumbs.db
 node_modules/
 dist/
 build/
+coverage/
 
 # Downloaded reference material (not part of the framework)
 ACCESSIBILITY.md-main/
