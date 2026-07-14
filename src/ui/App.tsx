@@ -19,7 +19,7 @@ const ENABLE_LIBRARY_HELP_URL =
 
 const send = (message: UiToPlugin) => parent.postMessage({ pluginMessage: message }, '*');
 
-type Step = 'ds' | 'inspect' | 'select';
+type Step = 'welcome' | 'source' | 'ds' | 'inspect' | 'select';
 
 type IngestionState =
   | { phase: 'loading' }
@@ -60,10 +60,13 @@ type TestState =
   | { phase: 'testing' }
   | { phase: 'done'; ok: boolean; message: string; hint?: string };
 
-const STEP_INDEX: Record<Step, number> = { ds: 1, inspect: 2, select: 3 };
+const STEP_INDEX: Record<Step, number> = { welcome: 0, source: 1, ds: 2, inspect: 3, select: 4 };
+const TOTAL_STEPS = 5;
 
 export function App() {
-  const [step, setStep] = useState<Step>('ds');
+  // AGU-35: every open starts fresh at the welcome screen (saved
+  // credentials persist in clientStorage; only the flow resets).
+  const [step, setStep] = useState<Step>('welcome');
   const [showSettings, setShowSettings] = useState(false);
   const [ingestion, setIngestion] = useState<IngestionState>({ phase: 'loading' });
   // AGU-16: how many ingestion runs have completed — a repeat means the
@@ -179,7 +182,7 @@ export function App() {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  const activeStep = scan.phase === 'running' || scan.phase === 'done' ? 4 : STEP_INDEX[step];
+  const activeStep = scan.phase === 'running' || scan.phase === 'done' ? TOTAL_STEPS : STEP_INDEX[step];
 
   return (
     <div className="app">
@@ -199,9 +202,9 @@ export function App() {
           <SettingsIcon size={18} />
         </button>
       </header>
-      {!showSettings && (
-        <nav className="steps" aria-label={`Step ${activeStep} of 4`}>
-          {[1, 2, 3, 4].map((n) => (
+      {!showSettings && step !== 'welcome' && (
+        <nav className="steps" aria-label={`Step ${activeStep} of ${TOTAL_STEPS}`}>
+          {Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1).map((n) => (
             <span key={n} className={n <= activeStep ? 'dot on' : 'dot'} />
           ))}
         </nav>
@@ -211,10 +214,8 @@ export function App() {
           <Settings
             settings={settings}
             test={test}
-            dsTest={dsTest}
             onBack={() => {
               setTest({ phase: 'idle' });
-              setDsTest({ phase: 'idle' });
               setShowSettings(false);
             }}
           />
@@ -234,6 +235,8 @@ export function App() {
             libraryLabel={libraryLabel}
             dsCatalog={dsCatalog}
             dsCatalogError={dsCatalogError}
+            settings={settings}
+            dsTest={dsTest}
             openSettings={() => setShowSettings(true)}
           />
         )}
@@ -257,10 +260,29 @@ function Router(props: {
   libraryLabel: string | null;
   dsCatalog: DsCatalog | null;
   dsCatalogError: { message: string; hint: string } | null;
+  settings: SettingsState | null;
+  dsTest: TestState;
   openSettings: () => void;
 }) {
   const { step, setStep, ingestion, inspection, screens, scan, setScan, wcag, heuristic, selection } =
     props;
+
+  if (step === 'welcome') {
+    return <Welcome onContinue={() => setStep('source')} />;
+  }
+
+  if (step === 'source') {
+    return (
+      <SourceStep
+        settings={props.settings}
+        test={props.dsTest}
+        onContinue={() => {
+          setStep('ds');
+          send({ type: 'ingestion:retry' });
+        }}
+      />
+    );
+  }
 
   if (ingestion.phase === 'loading') {
     return (
@@ -401,7 +423,7 @@ function NoLibrary(props: {
 
   return (
     <div className="center">
-      <p className="eyebrow">Step 1 of 4</p>
+      <p className="eyebrow">Step 2 of 5</p>
       <p className="h">No design-system library detected</p>
       <p className="muted">
         Sentinel looks for published variables from an enabled library, or library
@@ -460,7 +482,7 @@ function DesignSystem(props: {
   const catalog = props.dsCatalog;
   return (
     <div>
-      <p className="eyebrow">Step 1 of 4</p>
+      <p className="eyebrow">Step 2 of 5</p>
       <p className="h">Design system detected</p>
       <p className="muted">
         {catalog
@@ -716,7 +738,7 @@ function Inspection(props: {
 
   return (
     <div>
-      <p className="eyebrow">Step 2 of 4</p>
+      <p className="eyebrow">Step 3 of 5</p>
       <p className="h">Verify the read</p>
       {props.dsCatalog && (
         <p className="muted">
@@ -818,7 +840,7 @@ function ScreenPicker(props: {
   if (state.screens.length === 0) {
     return (
       <div className="center">
-        <p className="eyebrow">Step 3 of 4</p>
+        <p className="eyebrow">Step 4 of 5</p>
         <p className="h">No frames on this page</p>
         <p className="muted">Add a top-level frame (or section) to this page, then refresh.</p>
         <button className="btn btn-primary mt16" onClick={() => send({ type: 'screens:list' })}>
@@ -830,7 +852,7 @@ function ScreenPicker(props: {
 
   return (
     <div>
-      <p className="eyebrow">Step 3 of 4</p>
+      <p className="eyebrow">Step 4 of 5</p>
       <p className="h">Choose a screen</p>
       <p className="muted">Select a frame to evaluate — picking one here selects it on the canvas too.</p>
 
@@ -1169,8 +1191,33 @@ function HeuristicSection(props: { heuristic: HeuristicState; openSettings: () =
   }
 }
 
-/** P2 FR-11: DS file URL + Figma PAT — the definitive library read. */
-function DsSourceSection(props: { settings: SettingsState | null; test: TestState }) {
+/** AGU-35: the upfront page — every plugin open starts here. */
+function Welcome(props: { onContinue: () => void }) {
+  return (
+    <div className="center welcome">
+      <span className="logo logo-lg" aria-hidden="true">
+        S
+      </span>
+      <p className="h welcome-title">Sentinel</p>
+      <p className="eyebrow">Design Compliance Companion</p>
+      <p className="muted mt12">
+        Check any screen against your design system before handoff: a deterministic consistency
+        scan, WCAG&nbsp;2.2 accessibility checks, and an AI evaluation of Nielsen’s 10 usability
+        heuristics — one unified readiness report.
+      </p>
+      <button className="btn btn-primary mt16" onClick={props.onContinue}>
+        Continue →
+      </button>
+    </div>
+  );
+}
+
+/** P2 FR-11 / AGU-35: DS file URL + Figma PAT — now step 1 of the flow. */
+function SourceStep(props: {
+  settings: SettingsState | null;
+  test: TestState;
+  onContinue: () => void;
+}) {
   const { test } = props;
   const dsSource = props.settings?.dsSource ?? null;
   const [url, setUrl] = useState('');
@@ -1178,7 +1225,8 @@ function DsSourceSection(props: { settings: SettingsState | null; test: TestStat
   const [reveal, setReveal] = useState(false);
 
   return (
-    <div className="mt16 section-block">
+    <div>
+      <p className="eyebrow">Step 1 of 5</p>
       <p className="h">Design system source</p>
       <p className="muted">
         Read your design system file directly via the Figma API — exact name and full catalog,
@@ -1239,7 +1287,7 @@ function DsSourceSection(props: { settings: SettingsState | null; test: TestStat
       </div>
 
       <button
-        className="btn btn-primary mt16"
+        className={dsSource ? 'btn btn-secondary mt16' : 'btn btn-primary mt16'}
         disabled={test.phase === 'testing' || url.trim().length === 0 || token.trim().length === 0}
         onClick={() => send({ type: 'ds-source:save-and-test', url: url.trim(), token: token.trim() })}
       >
@@ -1266,6 +1314,22 @@ function DsSourceSection(props: { settings: SettingsState | null; test: TestStat
           Clear design system source
         </button>
       )}
+
+      {dsSource ? (
+        <button className="btn btn-primary mt16" onClick={props.onContinue}>
+          Continue →
+        </button>
+      ) : (
+        <>
+          <button className="btn btn-ghost mt16" onClick={props.onContinue}>
+            Skip — detect from this file instead
+          </button>
+          <p className="muted mt8 center-text">
+            Without a source, Sentinel detects the design system from published variables or
+            assets used in this file.
+          </p>
+        </>
+      )}
     </div>
   );
 }
@@ -1273,7 +1337,6 @@ function DsSourceSection(props: { settings: SettingsState | null; test: TestStat
 function Settings(props: {
   settings: SettingsState | null;
   test: TestState;
-  dsTest: TestState;
   onBack: () => void;
 }) {
   const { settings, test } = props;
@@ -1358,7 +1421,10 @@ function Settings(props: {
         </button>
       )}
 
-      <DsSourceSection settings={settings} test={props.dsTest} />
+      <p className="muted mt16">
+        Looking for the design system source? It’s now step 1 of the flow — reopen the plugin or
+        go back to reach it.
+      </p>
 
       <button className="btn btn-secondary mt16" onClick={props.onBack}>
         ← Back
