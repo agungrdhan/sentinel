@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { EyeIcon, EyeOffIcon, LoaderCircleIcon, SettingsIcon } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
@@ -174,7 +175,7 @@ export function App() {
           aria-pressed={showSettings}
           onClick={() => setShowSettings((open) => !open)}
         >
-          ⚙
+          <SettingsIcon size={18} />
         </button>
       </header>
       {!showSettings && (
@@ -370,12 +371,20 @@ function NoLibrary(props: { counts: IngestionSummary['counts']; rechecked: boole
       <button
         className="btn btn-ghost mt8"
         disabled={checking}
+        aria-busy={checking}
         onClick={() => {
           setChecking(true);
           send({ type: 'ingestion:retry' });
         }}
       >
-        {checking ? 'Re-checking…' : 'I enabled one — re-check'}
+        {checking ? (
+          <>
+            <LoaderCircleIcon className="spin" />
+            Re-checking…
+          </>
+        ) : (
+          'I enabled one — re-check'
+        )}
       </button>
     </div>
   );
@@ -939,7 +948,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
             aria-pressed={reveal}
             onClick={() => setReveal((r) => !r)}
           >
-            👁
+            {reveal ? <EyeOffIcon /> : <EyeIcon />}
           </button>
         </div>
         {settings?.maskedKey && (
