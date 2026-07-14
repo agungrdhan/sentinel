@@ -1,4 +1,20 @@
+import { rgbToHex } from './inspection';
 import { MIXED, type ConsistencyResult, type ScannableNode, type Violation } from './types';
+
+interface SolidPaintLike {
+  type?: string;
+  color?: { r: number; g: number; b: number };
+}
+
+/** Hex of the first solid paint, for FR-05 value-proximity matching. */
+function firstSolidHex(paints: readonly unknown[] | typeof MIXED | undefined): string | undefined {
+  if (!Array.isArray(paints)) return undefined;
+  const paint = paints.find(
+    (p): p is SolidPaintLike =>
+      typeof p === 'object' && p !== null && (p as SolidPaintLike).type === 'SOLID'
+  );
+  return paint?.color ? rgbToHex(paint.color) : undefined;
+}
 
 /**
  * FR-04 (AGU-8): deterministic consistency scan.
@@ -15,9 +31,9 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
   let bound = 0;
   let nodesScanned = 0;
 
-  const flag = (node: ScannableNode, property: string, detail?: string) => {
+  const flag = (node: ScannableNode, property: string, detail?: string, value?: string | number) => {
     total += 1;
-    violations.push({ nodeId: node.id, nodeName: node.name, property, detail });
+    violations.push({ nodeId: node.id, nodeName: node.name, property, detail, value });
   };
 
   const pass = () => {
@@ -38,12 +54,12 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
     if (node.fills !== MIXED && (node.fills?.length ?? 0) > 0) {
       if (node.fillStyleId === MIXED) flag(node, 'Fill', 'Mixed fill styles');
       else if (node.fillStyleId || vars.fills) pass();
-      else flag(node, 'Fill', 'Raw color instead of a bound token/style');
+      else flag(node, 'Fill', 'Raw color instead of a bound token/style', firstSolidHex(node.fills));
     }
 
     if ((node.strokes?.length ?? 0) > 0) {
       if (node.strokeStyleId || vars.strokes) pass();
-      else flag(node, 'Stroke', 'Raw color instead of a bound token/style');
+      else flag(node, 'Stroke', 'Raw color instead of a bound token/style', firstSolidHex(node.strokes));
     }
 
     if (node.type === 'TEXT') {
@@ -65,7 +81,7 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
         vars.bottomLeftRadius ??
         vars.bottomRightRadius;
       if (radiusBound) pass();
-      else flag(node, 'Corner radius', `Raw radius ${node.cornerRadius}px`);
+      else flag(node, 'Corner radius', `Raw radius ${node.cornerRadius}px`, node.cornerRadius);
     }
 
     if (node.layoutMode && node.layoutMode !== 'NONE') {
@@ -80,7 +96,7 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
         const value = node[key];
         if (typeof value !== 'number' || value <= 0) continue;
         if (vars[key]) pass();
-        else flag(node, label, `Raw value ${value}px`);
+        else flag(node, label, `Raw value ${value}px`, value);
       }
     }
 

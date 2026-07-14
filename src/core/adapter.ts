@@ -27,22 +27,36 @@ export interface FigmaLikeNode {
   boundVariables?: Readonly<Record<string, unknown>>;
   /** Present (non-null) on frames created by detaching an instance. */
   detachedInfo?: unknown;
+  width?: number;
+  height?: number;
+  fontSize?: number | symbol;
+  fontWeight?: number | symbol;
+  reactions?: readonly unknown[];
   children?: readonly FigmaLikeNode[];
 }
 
-/**
- * Convert a Figma node tree into the serializable ScannableNode shape.
- * Instance internals are owned by the design system, not this screen,
- * so INSTANCE children are not descended into.
- */
-export function toScannable(node: FigmaLikeNode, mixedSentinel: unknown): ScannableNode {
+export interface AdaptOptions {
+  /**
+   * The consistency scan treats instance internals as the design system's
+   * responsibility and skips them (default). The WCAG scan checks what the
+   * user actually ships, so it descends into instances.
+   */
+  descendIntoInstances?: boolean;
+}
+
+/** Convert a Figma node tree into the serializable ScannableNode shape. */
+export function toScannable(
+  node: FigmaLikeNode,
+  mixedSentinel: unknown,
+  options: AdaptOptions = {}
+): ScannableNode {
   const demix = <T>(value: T | symbol): T | typeof MIXED | undefined =>
     value === mixedSentinel ? MIXED : (value as T | undefined);
 
   const children =
-    node.type === 'INSTANCE'
+    node.type === 'INSTANCE' && !options.descendIntoInstances
       ? []
-      : (node.children ?? []).map((child) => toScannable(child, mixedSentinel));
+      : (node.children ?? []).map((child) => toScannable(child, mixedSentinel, options));
 
   return {
     id: node.id,
@@ -65,6 +79,11 @@ export function toScannable(node: FigmaLikeNode, mixedSentinel: unknown): Scanna
     paddingBottom: node.paddingBottom,
     boundVariables: node.boundVariables,
     detached: node.detachedInfo != null,
+    width: node.width,
+    height: node.height,
+    fontSize: demix(node.fontSize),
+    fontWeight: demix(node.fontWeight),
+    hasReactions: (node.reactions?.length ?? 0) > 0,
     children
   };
 }

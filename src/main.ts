@@ -22,7 +22,9 @@ import {
   type HttpRequest,
   type ProviderId
 } from './core/providers';
+import { recommendAll, type DsIndex } from './core/recommendations';
 import { isEvaluationTarget, listScreens } from './core/selection';
+import { scanWcag } from './core/wcag';
 import type { PluginToUi, ScreenItem, UiToPlugin } from './shared/messages';
 
 figma.showUI(__html__, { width: 380, height: 600 });
@@ -93,9 +95,16 @@ async function runIngestion(): Promise<void> {
   }
 }
 
-/** FR-02: library variable tokens with default-mode values (capped). */
-async function libraryTokenRows(): Promise<TokenRow[]> {
-  const rows: TokenRow[] = [];
+interface LibraryVariableValue {
+  name: string;
+  resolvedType: string;
+  /** Default-mode value; undefined when capped or import failed. */
+  value: unknown;
+}
+
+/** Library variables with default-mode values (import capped). */
+async function collectLibraryVariables(): Promise<LibraryVariableValue[]> {
+  const result: LibraryVariableValue[] = [];
   const defaultModeByCollection = new Map<string, string>();
   let imported = 0;
 
@@ -104,7 +113,7 @@ async function libraryTokenRows(): Promise<TokenRow[]> {
     const variables = await figma.teamLibrary.getVariablesInLibraryCollectionAsync(collection.key);
     for (const variable of variables) {
       if (imported >= VARIABLE_VALUE_CAP) {
-        rows.push({ name: variable.name, type: variable.resolvedType, value: '—' });
+        result.push({ name: variable.name, resolvedType: variable.resolvedType, value: undefined });
         continue;
       }
       imported += 1;
@@ -116,14 +125,58 @@ async function libraryTokenRows(): Promise<TokenRow[]> {
           modeId = owner?.modes[0]?.modeId ?? '';
           defaultModeByCollection.set(local.variableCollectionId, modeId);
         }
-        const formatted = formatVariableValue(variable.resolvedType, local.valuesByMode[modeId]);
-        rows.push({ name: variable.name, type: variable.resolvedType, ...formatted });
+        result.push({
+          name: variable.name,
+          resolvedType: variable.resolvedType,
+          value: local.valuesByMode[modeId]
+        });
       } catch {
-        rows.push({ name: variable.name, type: variable.resolvedType, value: '—' });
+        result.push({ name: variable.name, resolvedType: variable.resolvedType, value: undefined });
       }
     }
   }
-  return rows;
+  return result;
+}
+
+/** FR-02: library variable tokens with default-mode values (capped). */
+async function libraryTokenRows(): Promise<TokenRow[]> {
+  const variables = await collectLibraryVariables();
+  return variables.map((variable) => ({
+    name: variable.name,
+    type: variable.resolvedType,
+    ...formatVariableValue(variable.resolvedType, variable.value)
+  }));
+}
+
+/** FR-05: structured DS values for nearest-match recommendations. */
+async function collectDsIndex(): Promise<DsIndex> {
+  const [variables, paintStyles, textStyles] = await Promise.all([
+    collectLibraryVariables(),
+    figma.getLocalPaintStylesAsync(),
+    figma.getLocalTextStylesAsync()
+  ]);
+
+  const colors: DsIndex['colors'] = [];
+  const numbers: DsIndex['numbers'] = [];
+  for (const variable of variables) {
+    if (variable.resolvedType === 'COLOR') {
+      const formatted = formatVariableValue('COLOR', variable.value);
+      if (formatted.color) colors.push({ name: variable.name, hex: formatted.color });
+    } else if (variable.resolvedType === 'FLOAT' && typeof variable.value === 'number') {
+      numbers.push({ name: variable.name, value: variable.value });
+    }
+  }
+  for (const style of paintStyles) {
+    const row = paintStyleRow(style);
+    if (row.color) colors.push({ name: style.name, hex: row.color });
+  }
+
+  return {
+    colors,
+    numbers,
+    components: localComponents().map((c) => ({ name: c.name })),
+    textStyles: textStyles.map((s) => ({ name: s.name }))
+  };
 }
 
 async function runInspection(): Promise<void> {
@@ -352,22 +405,44 @@ async function resumeHeuristics(): Promise<void> {
   await runHeuristics(frame, settings);
 }
 
+/** FR-08: while an evaluation runs, re-submits are ignored. */
+let evaluationInFlight = false;
+
 async function runEvaluation(): Promise<void> {
+  if (evaluationInFlight) return;
   const frame = selectedFrame();
   if (!frame) {
     post({ type: 'scan:error', message: 'Select a frame to evaluate.' });
     return;
   }
+  evaluationInFlight = true;
   post({ type: 'scan:running', frameName: frame.name });
   try {
-    // Deterministic consistency scan first — never blocked by the AI path.
-    const result = scanConsistency(toScannable(frame as unknown as FigmaLikeNode, figma.mixed));
-    post({ type: 'scan:result', frameName: frame.name, result });
-  } catch (error) {
-    post({ type: 'scan:error', message: errorMessage(error, 'The scan failed unexpectedly.') });
-    return;
+    // Deterministic analyses first — never blocked by the AI path.
+    try {
+      const result = scanConsistency(toScannable(frame as unknown as FigmaLikeNode, figma.mixed));
+      // FR-05: attach nearest-DS-match recommendations (best-effort).
+      try {
+        const dsIndex = await collectDsIndex();
+        result.violations = recommendAll(result.violations, dsIndex);
+      } catch {
+        // Recommendations are additive; the scan result stands without them.
+      }
+      post({ type: 'scan:result', frameName: frame.name, result });
+
+      // FR-06: WCAG checks what the user actually ships, instances included.
+      const wcag = scanWcag(
+        toScannable(frame as unknown as FigmaLikeNode, figma.mixed, { descendIntoInstances: true })
+      );
+      post({ type: 'wcag:result', result: wcag });
+    } catch (error) {
+      post({ type: 'scan:error', message: errorMessage(error, 'The scan failed unexpectedly.') });
+      return;
+    }
+    await startHeuristicsForFrame(frame);
+  } finally {
+    evaluationInFlight = false;
   }
-  await startHeuristicsForFrame(frame);
 }
 
 figma.ui.onmessage = (message: UiToPlugin) => {

@@ -2,6 +2,7 @@ import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
 import type { ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
+import type { WcagResult } from '../core/wcag';
 
 /** One entry in the FR-03 screen picker. */
 export interface ScreenItem {
@@ -38,6 +39,7 @@ export type PluginToUi =
   | { type: 'scan:running'; frameName: string }
   | { type: 'scan:result'; frameName: string; result: ConsistencyResult }
   | { type: 'scan:error'; message: string }
+  | { type: 'wcag:result'; result: WcagResult }
   | { type: 'settings:state'; settings: SettingsState }
   | { type: 'settings:testing' }
   | { type: 'settings:test-result'; ok: boolean; message: string; hint?: string }
