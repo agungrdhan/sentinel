@@ -3,6 +3,8 @@ import { summarizeIngestion } from './ingestion';
 import type { IngestionInput } from './types';
 
 const named = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `item-${i}` }));
+const collections = (...libraryNames: string[]) =>
+  libraryNames.map((libraryName, i) => ({ name: `collection-${i}`, libraryName }));
 
 const input = (overrides: Partial<IngestionInput> = {}): IngestionInput => ({
   libraryCollections: [],
@@ -17,7 +19,7 @@ describe('summarizeIngestion (FR-01 / AGU-5)', () => {
   test('reports counts for every category', () => {
     const summary = summarizeIngestion(
       input({
-        libraryCollections: named(2),
+        libraryCollections: collections('Acme DS', 'Acme DS'),
         localPaintStyles: named(5),
         localTextStyles: named(3),
         localEffectStyles: named(1),
@@ -35,7 +37,7 @@ describe('summarizeIngestion (FR-01 / AGU-5)', () => {
   });
 
   test('status is ready when a library collection is enabled', () => {
-    const summary = summarizeIngestion(input({ libraryCollections: named(1) }));
+    const summary = summarizeIngestion(input({ libraryCollections: collections('Acme DS') }));
     expect(summary.status).toBe('ready');
   });
 
@@ -44,5 +46,17 @@ describe('summarizeIngestion (FR-01 / AGU-5)', () => {
       input({ localPaintStyles: named(4), localComponents: named(2) })
     );
     expect(summary.status).toBe('no-library');
+  });
+
+  // AGU-16: the user must be able to verify WHICH design system was read.
+  test('lists the enabled library names, de-duplicated, in order', () => {
+    const summary = summarizeIngestion(
+      input({ libraryCollections: collections('AiSound DS', 'AiSound DS', 'Icons Kit') })
+    );
+    expect(summary.libraryNames).toEqual(['AiSound DS', 'Icons Kit']);
+  });
+
+  test('library names are empty when no library is enabled', () => {
+    expect(summarizeIngestion(input()).libraryNames).toEqual([]);
   });
 });

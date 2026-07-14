@@ -64,6 +64,9 @@ export function App() {
   const [step, setStep] = useState<Step>('ds');
   const [showSettings, setShowSettings] = useState(false);
   const [ingestion, setIngestion] = useState<IngestionState>({ phase: 'loading' });
+  // AGU-16: how many ingestion runs have completed — a repeat means the
+  // user asked for a re-check and deserves explicit "we checked" feedback.
+  const [ingestionRuns, setIngestionRuns] = useState(0);
   const [inspection, setInspection] = useState<InspectionState>({ phase: 'idle' });
   const [screens, setScreens] = useState<ScreensState>({ phase: 'idle' });
   const [scan, setScan] = useState<ScanState>({ phase: 'idle' });
@@ -84,6 +87,7 @@ export function App() {
           break;
         case 'ingestion:result':
           setIngestion({ phase: 'done', summary: message.summary, elapsedMs: message.elapsedMs });
+          setIngestionRuns((runs) => runs + 1);
           break;
         case 'ingestion:error':
           setIngestion({ phase: 'error', message: message.message });
@@ -202,6 +206,7 @@ export function App() {
             wcag={wcag}
             heuristic={heuristic}
             selection={selection}
+            rechecked={ingestionRuns > 1}
             openSettings={() => setShowSettings(true)}
           />
         )}
@@ -221,6 +226,7 @@ function Router(props: {
   wcag: WcagState;
   heuristic: HeuristicState;
   selection: SelectionInfo;
+  rechecked: boolean;
   openSettings: () => void;
 }) {
   const { step, setStep, ingestion, inspection, screens, scan, setScan, wcag, heuristic, selection } =
@@ -249,7 +255,7 @@ function Router(props: {
   }
 
   if (ingestion.summary.status === 'no-library') {
-    return <NoLibrary counts={ingestion.summary.counts} />;
+    return <NoLibrary counts={ingestion.summary.counts} rechecked={props.rechecked} />;
   }
 
   if (scan.phase === 'running') {
@@ -335,7 +341,8 @@ function Router(props: {
   );
 }
 
-function NoLibrary(props: { counts: IngestionSummary['counts'] }) {
+function NoLibrary(props: { counts: IngestionSummary['counts']; rechecked: boolean }) {
+  const [checking, setChecking] = useState(false);
   const localAssets =
     props.counts.localPaintStyles +
     props.counts.localTextStyles +
@@ -351,11 +358,24 @@ function NoLibrary(props: { counts: IngestionSummary['counts'] }) {
         library for you, so turn one on first, then come back.
         {localAssets > 0 && ` (Found ${localAssets} local styles/components — a library is still needed.)`}
       </p>
+      {props.rechecked && (
+        <p className="alert alert-bad mt12" role="status" aria-live="polite">
+          Re-checked — still no enabled library found. In Figma: Assets → Libraries, toggle your
+          design system on for this file, then re-check.
+        </p>
+      )}
       <a className="btn btn-primary mt16" href={ENABLE_LIBRARY_HELP_URL} target="_blank" rel="noreferrer">
         How to enable a library
       </a>
-      <button className="btn btn-ghost mt8" onClick={() => send({ type: 'ingestion:retry' })}>
-        I enabled one — re-check
+      <button
+        className="btn btn-ghost mt8"
+        disabled={checking}
+        onClick={() => {
+          setChecking(true);
+          send({ type: 'ingestion:retry' });
+        }}
+      >
+        {checking ? 'Re-checking…' : 'I enabled one — re-check'}
       </button>
     </div>
   );
@@ -374,6 +394,16 @@ function DesignSystem(props: {
       <p className="muted">Read from your enabled library in {(props.elapsedMs / 1000).toFixed(1)}s.</p>
 
       <dl className="card mt12">
+        {props.summary.libraryNames.map((libraryName) => (
+          <div className="row libname" key={libraryName}>
+            <dt>
+              <b>{libraryName}</b>
+            </dt>
+            <dd>
+              <span className="chip chip-ok">✓ Enabled</span>
+            </dd>
+          </div>
+        ))}
         <CountRow label="Library variable collections" value={counts.libraryCollections} />
         <CountRow label="Color styles" value={counts.localPaintStyles} />
         <CountRow label="Text styles" value={counts.localTextStyles} />
