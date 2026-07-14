@@ -394,6 +394,18 @@ body {
   padding-top: var(--space-4);
 }
 
+/* AGU-36: step back navigation. */
+.backbar {
+  margin-bottom: var(--space-2);
+}
+
+.linklike.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 0;
+}
+
 /* AGU-35: welcome screen (step 0). */
 .welcome {
   min-height: 420px;
