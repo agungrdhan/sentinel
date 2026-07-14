@@ -145,7 +145,12 @@ Execute phases in order. Each phase has an exit gate that must pass before advan
 
 A feature is done only when **all** hold:
 - Meets its Given/When/Then acceptance criteria.
-- Screens pass the heuristic gate (UHS > 85) and WCAG 2.2 AA.
+- Screens pass the heuristic gate (UHS > 85) and WCAG 2.2 AA — **re-audited on the
+  built UI, not only the mockups** (static gates can't see interaction behavior; see
+  `standards/evaluations/2026-07-14-sentinel-ui-self-audit.md`).
+- Every interactive control has visible hover, pressed, focus, and disabled states, and
+  every user action produces a perceivable response within 100ms (state change, spinner,
+  or confirmation) — **including actions whose outcome is "no change"**.
 - Code is behind a PR that is cross-referenced in its Linear issue.
 - CI is green (lint, tests ≥80% core-flow coverage, a11y checks).
 - Edge cases handled: empty, loading, and error states exist.
