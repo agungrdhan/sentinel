@@ -60,6 +60,16 @@ export function EyeIcon(props: IconProps) {
   );
 }
 
+/** lucide: arrow-left */
+export function ArrowLeftIcon(props: IconProps) {
+  return (
+    <LucideIcon {...props}>
+      <path d="m12 19-7-7 7-7" />
+      <path d="M19 12H5" />
+    </LucideIcon>
+  );
+}
+
 /** lucide: refresh-cw */
 export function RefreshCwIcon(props: IconProps) {
   return (

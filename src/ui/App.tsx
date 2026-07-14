@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DsCatalog } from '../core/figmarest';
-import { EyeIcon, EyeOffIcon, LoaderCircleIcon, RefreshCwIcon, SettingsIcon } from './icons';
+import {
+  ArrowLeftIcon,
+  EyeIcon,
+  EyeOffIcon,
+  LoaderCircleIcon,
+  RefreshCwIcon,
+  SettingsIcon
+} from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
@@ -62,6 +69,14 @@ type TestState =
 
 const STEP_INDEX: Record<Step, number> = { welcome: 0, source: 1, ds: 2, inspect: 3, select: 4 };
 const TOTAL_STEPS = 5;
+
+/** AGU-36: where "← Back" leads from each step (H3 — user control). */
+const PREVIOUS_STEP: Partial<Record<Step, Step>> = {
+  source: 'welcome',
+  ds: 'source',
+  inspect: 'ds',
+  select: 'inspect'
+};
 
 export function App() {
   // AGU-35: every open starts fresh at the welcome screen (saved
@@ -210,6 +225,17 @@ export function App() {
         </nav>
       )}
       <main className="body">
+        {!showSettings &&
+          PREVIOUS_STEP[step] !== undefined &&
+          scan.phase !== 'running' &&
+          scan.phase !== 'done' && (
+            <div className="backbar">
+              <button className="linklike back" onClick={() => setStep(PREVIOUS_STEP[step]!)}>
+                <ArrowLeftIcon size={14} />
+                Back
+              </button>
+            </div>
+          )}
         {showSettings ? (
           <Settings
             settings={settings}
