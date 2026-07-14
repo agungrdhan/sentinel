@@ -11,7 +11,7 @@ export interface NamedItem {
 /** Raw material gathered by the main thread for FR-01 ingestion. */
 export interface IngestionInput {
   /** Enabled library variable collections (figma.teamLibrary). */
-  libraryCollections: NamedItem[];
+  libraryCollections: { name: string; libraryName: string }[];
   localPaintStyles: NamedItem[];
   localTextStyles: NamedItem[];
   localEffectStyles: NamedItem[];
@@ -23,6 +23,8 @@ export type IngestionStatus = 'ready' | 'no-library';
 /** FR-01 output: counts + whether the guided empty state must show. */
 export interface IngestionSummary {
   status: IngestionStatus;
+  /** Enabled library names, de-duplicated — shown so users can verify the read (AGU-16). */
+  libraryNames: string[];
   counts: {
     libraryCollections: number;
     localPaintStyles: number;

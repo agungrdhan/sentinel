@@ -79,7 +79,7 @@ async function runIngestion(): Promise<void> {
           figma.getLocalEffectStylesAsync()
         ]);
         return summarizeIngestion({
-          libraryCollections: collections.map((c) => ({ name: c.name })),
+          libraryCollections: collections.map((c) => ({ name: c.name, libraryName: c.libraryName })),
           localPaintStyles: paintStyles.map((s) => ({ name: s.name })),
           localTextStyles: textStyles.map((s) => ({ name: s.name })),
           localEffectStyles: effectStyles.map((s) => ({ name: s.name })),

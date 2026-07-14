@@ -7,8 +7,13 @@ import type { IngestionInput, IngestionSummary } from './types';
  * to Figma's own "enable library" step.
  */
 export function summarizeIngestion(input: IngestionInput): IngestionSummary {
+  const libraryNames: string[] = [];
+  for (const collection of input.libraryCollections) {
+    if (!libraryNames.includes(collection.libraryName)) libraryNames.push(collection.libraryName);
+  }
   return {
     status: input.libraryCollections.length > 0 ? 'ready' : 'no-library',
+    libraryNames,
     counts: {
       libraryCollections: input.libraryCollections.length,
       localPaintStyles: input.localPaintStyles.length,
