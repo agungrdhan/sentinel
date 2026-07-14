@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Sentinel — Screen Mockups (Dark)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  --green-900:#0E3917; --sage-300:#B3CE8C; --white:#F0F0F0; --black:#101010;
+  --ink-950:#0A130D; --ink-900:#12211A; --ink-800:#17291D; --ink-line:#2A3A30; --ink-line-strong:#3C5145; --ink-muted:#A7B3A2;
+  --success:#7BC98D; --success-bg:rgba(123,201,141,.16);
+  --warning:#E8B45C; --warning-bg:rgba(232,180,92,.16);
+  --danger:#F0796B; --danger-bg:rgba(240,121,107,.16);
+  --font:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;
+  --r-sm:6px; --r-md:10px; --r-lg:14px; --pill:999px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#050906;font-family:var(--font);color:var(--white);padding:32px;line-height:1.45}
+h1.page{font-size:22px;font-weight:700;margin-bottom:4px}
+p.sub{color:var(--ink-muted);font-size:13px;margin-bottom:28px}
+.gallery{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start}
+.frame{width:380px}
+.caption{font-size:12px;font-weight:600;color:var(--sage-300);letter-spacing:.04em;text-transform:uppercase;margin-bottom:8px}
+.caption span{color:var(--ink-muted);font-weight:400;text-transform:none;letter-spacing:0}
+.panel{background:var(--ink-950);border:1px solid var(--ink-line);border-radius:var(--r-lg);overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+.topbar{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;background:var(--green-900);border-bottom:1px solid var(--ink-line)}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;font-size:14px;color:var(--white)}
+.logo{width:20px;height:20px;border-radius:6px;background:var(--sage-300);display:grid;place-items:center;color:var(--black);font-size:13px;font-weight:800}
+.gear{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--sage-300)}
+.steps{display:flex;gap:5px;padding:10px 14px;background:var(--ink-900);border-bottom:1px solid var(--ink-line)}
+.dot{height:4px;border-radius:var(--pill);background:var(--ink-line-strong);flex:1}
+.dot.on{background:var(--sage-300)}
+.body{padding:16px 14px}
+.eyebrow{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--ink-muted);margin-bottom:6px}
+.h{font-size:16px;font-weight:600;margin-bottom:4px}
+.muted{color:var(--ink-muted);font-size:12px}
+.card{background:var(--ink-900);border:1px solid var(--ink-line);border-radius:var(--r-md);padding:12px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.btn{height:44px;border-radius:var(--r-md);font-family:var(--font);font-size:14px;font-weight:600;border:1px solid transparent;cursor:pointer;width:100%;display:flex;align-items:center;justify-content:center;gap:8px}
+.btn-primary{background:var(--sage-300);color:var(--black)}
+.btn-secondary{background:var(--green-900);color:var(--white);border-color:var(--ink-line-strong)}
+.btn-ghost{background:transparent;color:var(--sage-300);height:36px}
+.chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:600;padding:3px 8px;border-radius:var(--pill)}
+.chip-ok{background:var(--success-bg);color:var(--success)}
+.chip-warn{background:var(--warning-bg);color:var(--warning)}
+.chip-bad{background:var(--danger-bg);color:var(--danger)}
+.swatch{width:22px;height:22px;border-radius:6px;border:1px solid rgba(255,255,255,.15)}
+.tok{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--ink-line)}
+.tok:last-child{border-bottom:0}
+.tok .name{font-size:12px;font-weight:500}
+.tok .val{margin-left:auto;font-size:11px;color:var(--ink-muted);font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:4px;background:var(--ink-900);border:1px solid var(--ink-line);border-radius:var(--pill);padding:3px;margin-bottom:12px}
+.tab{flex:1;text-align:center;font-size:12px;font-weight:600;padding:7px;border-radius:var(--pill);color:var(--ink-muted)}
+.tab.on{background:var(--sage-300);color:var(--black)}
+.thumb{height:64px;border-radius:var(--r-sm);background:linear-gradient(135deg,#16281d,#0e3917);border:1px solid var(--ink-line)}
+.thumb.sel{outline:2px solid var(--sage-300);outline-offset:2px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.selname{font-size:12px;margin-top:6px}
+.prog{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--ink-line)}
+.prog:last-child{border-bottom:0}
+.ico{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:12px;flex-shrink:0}
+.ico-ok{background:var(--success-bg);color:var(--success)}
+.ico-run{background:var(--sage-300);color:var(--black)}
+.ico-wait{background:var(--ink-800);color:var(--ink-muted);border:1px solid var(--ink-line)}
+.bar{height:5px;background:var(--ink-800);border-radius:var(--pill);overflow:hidden;margin-top:6px}
+.bar>i{display:block;height:100%;background:var(--sage-300);border-radius:var(--pill)}
+.scoretiles{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:14px}
+.tile{background:var(--ink-900);border:1px solid var(--ink-line);border-radius:var(--r-md);padding:10px 8px;text-align:center}
+.tile .n{font-size:26px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+.tile .l{font-size:10px;color:var(--ink-muted);margin-top:4px;text-transform:uppercase;letter-spacing:.03em}
+.n.ok{color:var(--success)} .n.warn{color:var(--warning)} .n.bad{color:var(--danger)}
+.issue{background:var(--ink-900);border:1px solid var(--ink-line);border-radius:var(--r-md);padding:11px;margin-bottom:8px}
+.issue .t{font-size:13px;font-weight:600;margin-bottom:3px;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.issue .d{font-size:11.5px;color:var(--ink-muted)}
+.rec{font-size:11.5px;color:var(--sage-300);margin-top:6px}
+.field{margin-top:14px}
+.label{font-size:12px;font-weight:600;margin-bottom:6px;display:block}
+.input{display:flex;align-items:center;background:var(--ink-900);border:1px solid var(--ink-line-strong);border-radius:var(--r-md);padding:0 10px;height:44px}
+.input input{flex:1;background:none;border:0;color:var(--white);font-family:var(--font);font-size:13px;outline:none;letter-spacing:.12em}
+.input .eye{color:var(--ink-muted);font-size:14px;padding:6px}
+.input.focus{border-color:var(--sage-300);box-shadow:0 0 0 2px rgba(179,206,140,.35)}
+.select{display:flex;gap:6px}
+.opt{flex:1;text-align:center;font-size:12px;font-weight:600;padding:9px 4px;border-radius:var(--r-sm);border:1px solid var(--ink-line);color:var(--ink-muted);background:var(--ink-900)}
+.opt.on{border-color:var(--sage-300);color:var(--white);background:var(--ink-800)}
+.alert{display:flex;gap:8px;padding:10px;border-radius:var(--r-sm);font-size:11.5px;margin-top:12px}
+.alert-ok{background:var(--success-bg);color:var(--success)}
+.alert-bad{background:var(--danger-bg);color:var(--danger)}
+.hr{height:1px;background:var(--ink-line);margin:14px 0}
+.mt8{margin-top:8px}.mt12{margin-top:12px}.mt16{margin-top:16px}
+</style>
+</head>
+<body>
+<h1 class="page">Sentinel — Screen Mockups</h1>
+<p class="sub">Dark theme · Inter · 380px plugin panel · all colors from tokens.css (WCAG 2.2 AA verified)</p>
+<div class="gallery">
+
+  <div class="frame"><div class="caption">1 · Design System <span>— FR-01</span></div><div class="panel"><div class="topbar"><div class="brand"><div class="logo">S</div>Sentinel</div><div class="gear">⚙</div></div><div class="steps"><div class="dot on"></div><div class="dot"></div><div class="dot"></div><div class="dot"></div></div><div class="body"><div class="eyebrow">Step 1 of 4</div><div class="h">Design system detected</div><div class="muted">Read from your enabled library.</div><div class="card mt12"><div class="row"><div style="font-weight:600;font-size:13px">Acme DS</div><span class="chip chip-ok">✓ Enabled</span></div><div class="hr"></div><div class="row"><span class="muted">Variables</span><b>48</b></div><div class="row mt8"><span class="muted">Text styles</span><b>12</b></div><div class="row mt8"><span class="muted">Components</span><b>36</b></div></div><button class="btn btn-primary mt16">Continue →</button><div class="muted mt12" style="text-align:center">No library? <span style="color:var(--sage-300)">How to enable one</span></div></div></div></div>
+
+  <div class="frame"><div class="caption">2 · Inspection <span>— FR-02</span></div><div class="panel"><div class="topbar"><div class="brand"><div class="logo">S</div>Sentinel</div><div class="gear">⚙</div></div><div class="steps"><div class="dot on"></div><div class="dot on"></div><div class="dot"></div><div class="dot"></div></div><div class="body"><div class="tabs"><div class="tab on">Tokens · 60</div><div class="tab">Components · 36</div></div><div class="card"><div class="tok"><span class="swatch" style="background:#0E3917"></span><span class="name">color/primary</span><span class="val">#0E3917</span></div><div class="tok"><span class="swatch" style="background:#B3CE8C"></span><span class="name">color/accent</span><span class="val">#B3CE8C</span></div><div class="tok"><span class="swatch" style="background:#F0F0F0"></span><span class="name">color/text</span><span class="val">#F0F0F0</span></div><div class="tok"><span class="swatch" style="background:#12211A"></span><span class="name">color/surface</span><span class="val">#12211A</span></div><div class="tok"><span class="swatch" style="background:transparent;border-style:dashed"></span><span class="name">space/4</span><span class="val">16px</span></div></div><button class="btn btn-primary mt16">Continue →</button></div></div></div>
+
+  <div class="frame"><div class="caption">3 · Select screen <span>— FR-03</span></div><div class="panel"><div class="topbar"><div class="brand"><div class="logo">S</div>Sentinel</div><div class="gear">⚙</div></div><div class="steps"><div class="dot on"></div><div class="dot on"></div><div class="dot on"></div><div class="dot"></div></div><div class="body"><div class="h">Choose a screen</div><div class="muted">Select a frame to evaluate.</div><div class="grid2 mt12"><div><div class="thumb sel"></div><div class="selname">Checkout ✓</div></div><div><div class="thumb"></div><div class="selname muted">Home</div></div><div><div class="thumb"></div><div class="selname muted">Profile</div></div><div><div class="thumb"></div><div class="selname muted">Settings</div></div></div><button class="btn btn-primary mt16">Evaluate “Checkout”</button></div></div></div>
+
+  <div class="frame"><div class="caption">4 · Evaluating <span>— FR-08</span></div><div class="panel"><div class="topbar"><div class="brand"><div class="logo">S</div>Sentinel</div><div class="gear">⚙</div></div><div class="steps"><div class="dot on"></div><div class="dot on"></div><div class="dot on"></div><div class="dot on"></div></div><div class="body"><div class="h">Evaluating “Checkout”</div><div class="muted">Running three checks…</div><div class="card mt12"><div class="prog"><div class="ico ico-ok">✓</div><div style="flex:1"><b style="font-size:13px">Consistency</b><div class="muted">142 layers checked</div></div></div><div class="prog"><div class="ico ico-run">▶</div><div style="flex:1"><b style="font-size:13px">Accessibility</b><div class="bar"><i style="width:64%"></i></div></div></div><div class="prog"><div class="ico ico-wait">3</div><div style="flex:1"><b style="font-size:13px">Heuristics (AI)</b><div class="muted">Queued · via your provider</div></div></div></div><button class="btn btn-ghost mt12">Cancel</button></div></div></div>
+
+  <div class="frame"><div class="caption">5 · Report <span>— FR-04/06/07/09</span></div><div class="panel"><div class="topbar"><div class="brand"><div class="logo">S</div>Sentinel</div><div class="gear">⚙</div></div><div class="body"><div class="row"><div class="h" style="margin:0">Checkout</div><span class="chip chip-warn">Needs work</span></div><div class="scoretiles mt12"><div class="tile"><div class="n warn">78</div><div class="l">Consistency</div></div><div class="tile"><div class="n ok">92</div><div class="l">Access.</div></div><div class="tile"><div class="n warn">84</div><div class="l">Heuristics</div></div></div><div class="issue"><div class="t">Detached button <span class="chip chip-bad">High</span></div><div class="d">“Pay now” isn’t linked to the design system.</div><div class="rec">→ Use <b style="color:var(--white)">Button/Primary</b> from Acme DS</div></div><div class="issue"><div class="t">Low contrast text <span class="chip chip-warn">WCAG</span></div><div class="d">Helper text 3.1:1 — needs ≥ 4.5:1.</div><div class="rec">→ Use <b style="color:var(--white)">color/text-muted</b> (8.6:1)</div></div><div class="issue"><div class="t">H1 · System status <span class="chip chip-warn">Heuristic</span></div><div class="d">No loading state on “Pay now”.</div><div class="rec">→ Add a pending/spinner variant</div></div><button class="btn btn-secondary mt8">Export report</button></div></div></div>
+
+  <div class="frame"><div class="caption">6 · Settings / API key <span>— FR-10</span></div><div class="panel"><div class="topbar"><div class="brand"><div class="logo">S</div>Sentinel</div><div class="gear" style="border:1px solid var(--ink-line-strong)">⚙</div></div><div class="body"><div class="h">AI provider</div><div class="muted">Used for the heuristic evaluation. Your key stays on this device.</div><div class="select mt12"><div class="opt on">Claude</div><div class="opt">OpenAI</div><div class="opt">Gemini</div></div><div class="field"><label class="label">API key</label><div class="input focus"><input value="sk-ant-•••••••••••••3a9" readonly><span class="eye">👁</span></div></div><button class="btn btn-primary mt16">Test connection</button><div class="alert alert-ok">✓ Connected — Claude vision reachable.</div><div class="alert alert-bad">✕ Invalid key (401). Check it starts with <b>sk-ant-</b> and has vision access.</div><button class="btn btn-ghost mt8">Clear key</button></div></div></div>
+
+</div>
+</body>
+</html>
