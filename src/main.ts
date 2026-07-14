@@ -159,7 +159,16 @@ function setLibraryLabel(raw: string): void {
   post({ type: 'library-label', label });
 }
 
-async function runIngestion(forceCatalogRefresh = false): Promise<void> {
+/**
+ * AGU-33: a user-initiated re-check must be perceivable. Ingestion often
+ * finishes in ~300ms, making the loading state an imperceptible flash and
+ * the click feel ignored — hold the loading state to at least this long.
+ */
+const MIN_VISIBLE_RECHECK_MS = 500;
+
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+async function runIngestion(userInitiated = false): Promise<void> {
   post({ type: 'ingestion:loading' });
   postLibraryLabel();
   const startedAt = Date.now();
@@ -186,12 +195,17 @@ async function runIngestion(forceCatalogRefresh = false): Promise<void> {
       INGESTION_BUDGET_MS,
       'Reading the design system'
     );
-    post({ type: 'ingestion:result', summary, elapsedMs: Date.now() - startedAt });
+    const elapsedMs = Date.now() - startedAt;
+    if (userInitiated && elapsedMs < MIN_VISIBLE_RECHECK_MS) {
+      await sleep(MIN_VISIBLE_RECHECK_MS - elapsedMs);
+    }
+    post({ type: 'ingestion:result', summary, elapsedMs });
   } catch (error) {
     post({ type: 'ingestion:error', message: errorMessage(error, 'Could not read the design system.') });
   }
   // FR-12: the REST catalog follows separately so the 5s counts budget holds.
-  void refreshDsCatalog(forceCatalogRefresh);
+  // User-initiated re-checks also bypass the catalog cache.
+  void refreshDsCatalog(userInitiated);
 }
 
 interface LibraryVariableValue {

@@ -378,6 +378,7 @@ function Router(props: {
       libraryLabel={props.libraryLabel}
       dsCatalog={props.dsCatalog}
       dsCatalogError={props.dsCatalogError}
+      rechecked={props.rechecked}
       onContinue={() => {
         setStep('inspect');
         send({ type: 'inspection:load' });
@@ -451,8 +452,10 @@ function DesignSystem(props: {
   libraryLabel: string | null;
   dsCatalog: DsCatalog | null;
   dsCatalogError: { message: string; hint: string } | null;
+  rechecked: boolean;
   onContinue: () => void;
 }) {
+  const [checking, setChecking] = useState(false);
   const { counts } = props.summary;
   const catalog = props.dsCatalog;
   return (
@@ -470,6 +473,20 @@ function DesignSystem(props: {
       {props.dsCatalogError && (
         <p className="alert alert-bad mt12" role="status">
           {props.dsCatalogError.message} <span className="hint">{props.dsCatalogError.hint}</span>
+        </p>
+      )}
+
+      {props.rechecked && (
+        <p className="alert alert-ok mt12" role="status" aria-live="polite">
+          ✓ Re-checked just now.
+          {props.summary.detection === 'usage' && !catalog && (
+            <span className="hint">
+              {' '}
+              Library assets are still placed on this page, so detection stands — removing the
+              library from Assets doesn’t remove placed assets. Delete them from the page, or set
+              a design system source in Settings for enablement-accurate status.
+            </span>
+          )}
         </p>
       )}
 
@@ -525,10 +542,24 @@ function DesignSystem(props: {
       </button>
       <button
         className="btn btn-ghost mt8"
-        onClick={() => send({ type: 'ingestion:retry' })}
+        disabled={checking}
+        aria-busy={checking}
+        onClick={() => {
+          setChecking(true);
+          send({ type: 'ingestion:retry' });
+        }}
       >
-        <RefreshCwIcon />
-        Re-check design system
+        {checking ? (
+          <>
+            <LoaderCircleIcon className="spin" />
+            Re-checking…
+          </>
+        ) : (
+          <>
+            <RefreshCwIcon />
+            Re-check design system
+          </>
+        )}
       </button>
       <p className="muted mt8 center-text">
         Changed libraries or the page? Re-check re-reads everything, including a configured
