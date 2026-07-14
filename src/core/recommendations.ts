@@ -110,6 +110,15 @@ export function recommendForViolation(violation: Violation, ds: DsIndex): string
       return nearestByName(violation.nodeName, ds.components, (name) => `Re-attach ${name} from your library`);
     case 'Typography':
       return nearestByName(violation.nodeName, ds.textStyles, (name) => `Apply the ${name} text style`);
+    // P2 FR-13: foreign-library assets — suggest the DS equivalent by name.
+    case 'Foreign library style':
+      return typeof violation.value === 'string'
+        ? nearestByName(violation.value, [...ds.colors, ...ds.textStyles], (name) => `Use ${name} from your design system`)
+        : null;
+    case 'Foreign library component':
+      return typeof violation.value === 'string'
+        ? nearestByName(violation.value, ds.components, (name) => `Swap to ${name} from your design system`)
+        : null;
     default:
       return null;
   }

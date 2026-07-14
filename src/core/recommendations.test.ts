@@ -83,6 +83,32 @@ describe('recommendForViolation (FR-05 / AGU-9)', () => {
     expect(rec).toContain('type/body');
   });
 
+  // P2 FR-13: foreign-library findings recommend the closest DS equivalent.
+  test('foreign library style recommends the closest DS style/color by name', () => {
+    const rec = recommendForViolation(
+      violation({ property: 'Foreign library style', value: 'OtherKit/type/body' }),
+      ds
+    );
+    expect(rec).toContain('type/body');
+  });
+
+  test('foreign library component recommends the closest DS component by name', () => {
+    const rec = recommendForViolation(
+      violation({ property: 'Foreign library component', value: 'Alien/Button/Primary' }),
+      ds
+    );
+    expect(rec).toContain('Button/Primary');
+  });
+
+  test('foreign assets with no close DS equivalent yield no match', () => {
+    expect(
+      recommendForViolation(
+        violation({ property: 'Foreign library component', value: 'Zorb/Quantum-Flux' }),
+        ds
+      )
+    ).toBeNull();
+  });
+
   test('violations without a comparable value yield no match', () => {
     expect(recommendForViolation(violation({ property: 'Fill' }), ds)).toBeNull();
     expect(recommendForViolation(violation({ property: 'Effect' }), ds)).toBeNull();

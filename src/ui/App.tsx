@@ -940,6 +940,25 @@ function Report(props: {
             ))}
           </ul>
         )}
+        {result.attributions && result.attributions.length > 0 && (
+          <details className="section">
+            <summary>
+              Verified design-system usage{' '}
+              <span className="count">{result.attributions.length} layers</span>
+            </summary>
+            <ul className="issues scroll-tall">
+              {result.attributions.map((attribution, index) => (
+                <li className="issue" key={`${attribution.nodeId}-${attribution.property}-${index}`}>
+                  <div className="t">
+                    {attribution.nodeName}
+                    <span className="chip chip-ok">{attribution.property}</span>
+                  </div>
+                  <div className="rec">✓ uses {attribution.assetName}</div>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </details>
 
       <details className="section" open={wcag.phase === 'done' && wcag.result.issues.length > 0}>
