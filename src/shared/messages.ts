@@ -29,6 +29,8 @@ export type PluginToUi =
   | { type: 'ingestion:loading' }
   | { type: 'ingestion:result'; summary: IngestionSummary; elapsedMs: number }
   | { type: 'ingestion:error'; message: string }
+  /** AGU-21: user-provided library name, persisted in file plugin data. */
+  | { type: 'library-label'; label: string | null }
   | { type: 'inspection:loading' }
   | { type: 'inspection:result'; tokens: TokenRow[]; components: ComponentRow[] }
   | { type: 'inspection:error'; message: string }
@@ -52,6 +54,7 @@ export type PluginToUi =
 /** Messages posted from the iframe UI to the plugin main thread. */
 export type UiToPlugin =
   | { type: 'ingestion:retry' }
+  | { type: 'library-label:set'; label: string }
   | { type: 'inspection:load' }
   | { type: 'screens:list' }
   | { type: 'screens:select'; id: string }

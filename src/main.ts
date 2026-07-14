@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import { toScannable, type FigmaLikeNode } from './core/adapter';
 import { scanConsistency } from './core/consistency';
-import { summarizeIngestion } from './core/ingestion';
+import { normalizeLibraryLabel, summarizeIngestion } from './core/ingestion';
 import {
   buildComponentRow,
   effectStyleRow,
@@ -119,8 +119,27 @@ async function scanRemoteUsage(): Promise<{ styles: number; components: number }
   return { styles: remoteStyles, components: remoteComponents };
 }
 
+/**
+ * AGU-21: user-provided library name, stored on figma.root plugin data —
+ * file-scoped, so it survives reopen and is shared with file collaborators.
+ * Needed because Figma exposes no name for variable-less libraries.
+ */
+const LIBRARY_LABEL_KEY = 'sentinel.libraryLabel';
+
+function postLibraryLabel(): void {
+  const stored = figma.root.getPluginData(LIBRARY_LABEL_KEY);
+  post({ type: 'library-label', label: stored || null });
+}
+
+function setLibraryLabel(raw: string): void {
+  const label = normalizeLibraryLabel(raw);
+  figma.root.setPluginData(LIBRARY_LABEL_KEY, label ?? '');
+  post({ type: 'library-label', label });
+}
+
 async function runIngestion(): Promise<void> {
   post({ type: 'ingestion:loading' });
+  postLibraryLabel();
   const startedAt = Date.now();
   try {
     const summary = await withTimeout(
@@ -505,6 +524,9 @@ figma.ui.onmessage = (message: UiToPlugin) => {
   switch (message.type) {
     case 'ingestion:retry':
       void runIngestion();
+      break;
+    case 'library-label:set':
+      setLibraryLabel(message.label);
       break;
     case 'inspection:load':
       void runInspection();

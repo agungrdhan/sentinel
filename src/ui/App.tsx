@@ -74,6 +74,7 @@ export function App() {
   const [wcag, setWcag] = useState<WcagState>({ phase: 'pending' });
   const [heuristic, setHeuristic] = useState<HeuristicState>({ phase: 'idle' });
   const [settings, setSettings] = useState<SettingsState | null>(null);
+  const [libraryLabel, setLibraryLabel] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
 
@@ -92,6 +93,9 @@ export function App() {
           break;
         case 'ingestion:error':
           setIngestion({ phase: 'error', message: message.message });
+          break;
+        case 'library-label':
+          setLibraryLabel(message.label);
           break;
         case 'inspection:loading':
           setInspection({ phase: 'loading' });
@@ -208,6 +212,7 @@ export function App() {
             heuristic={heuristic}
             selection={selection}
             rechecked={ingestionRuns > 1}
+            libraryLabel={libraryLabel}
             openSettings={() => setShowSettings(true)}
           />
         )}
@@ -228,6 +233,7 @@ function Router(props: {
   heuristic: HeuristicState;
   selection: SelectionInfo;
   rechecked: boolean;
+  libraryLabel: string | null;
   openSettings: () => void;
 }) {
   const { step, setStep, ingestion, inspection, screens, scan, setScan, wcag, heuristic, selection } =
@@ -343,6 +349,7 @@ function Router(props: {
     <DesignSystem
       summary={ingestion.summary}
       elapsedMs={ingestion.elapsedMs}
+      libraryLabel={props.libraryLabel}
       onContinue={() => {
         setStep('inspect');
         send({ type: 'inspection:load' });
@@ -413,6 +420,7 @@ function NoLibrary(props: {
 function DesignSystem(props: {
   summary: IngestionSummary;
   elapsedMs: number;
+  libraryLabel: string | null;
   onContinue: () => void;
 }) {
   const { counts } = props.summary;
@@ -422,7 +430,7 @@ function DesignSystem(props: {
       <p className="h">Design system detected</p>
       <p className="muted">
         {props.summary.detection === 'usage'
-          ? `Detected via library styles/components used in this file (${(props.elapsedMs / 1000).toFixed(1)}s). This library publishes no variables, so Figma doesn't expose its name to plugins.`
+          ? `Detected via library styles/components used in this file (${(props.elapsedMs / 1000).toFixed(1)}s).`
           : `Read from your enabled library in ${(props.elapsedMs / 1000).toFixed(1)}s.`}
       </p>
 
@@ -437,16 +445,7 @@ function DesignSystem(props: {
             </dd>
           </div>
         ))}
-        {props.summary.detection === 'usage' && (
-          <div className="row libname">
-            <dt>
-              <b>Library in use</b>
-            </dt>
-            <dd>
-              <span className="chip chip-ok">✓ Detected</span>
-            </dd>
-          </div>
-        )}
+        {props.summary.detection === 'usage' && <LibraryNameRow label={props.libraryLabel} />}
         {props.summary.detection === 'variables' && (
           <CountRow label="Library variable collections" value={counts.libraryCollections} />
         )}
@@ -465,6 +464,80 @@ function DesignSystem(props: {
       <button className="btn btn-primary mt16" onClick={props.onContinue}>
         Continue →
       </button>
+    </div>
+  );
+}
+
+/**
+ * AGU-21: Figma exposes no name for variable-less libraries, so the user
+ * names the detected library once; it persists in the file's plugin data.
+ */
+function LibraryNameRow(props: { label: string | null }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+
+  if (props.label && !editing) {
+    return (
+      <div className="row libname">
+        <dt>
+          <b>{props.label}</b>
+          <span className="tok-type">Named by you — Figma doesn’t expose this library’s name</span>
+        </dt>
+        <dd className="libname-actions">
+          <span className="chip chip-ok">✓ Detected</span>
+          <button
+            className="linklike"
+            onClick={() => {
+              setDraft(props.label ?? '');
+              setEditing(true);
+            }}
+          >
+            Rename
+          </button>
+        </dd>
+      </div>
+    );
+  }
+
+  return (
+    <div className="libname">
+      <div className="row">
+        <dt>
+          <b>Library in use</b>
+        </dt>
+        <dd>
+          <span className="chip chip-ok">✓ Detected</span>
+        </dd>
+      </div>
+      <p className="muted mt8">
+        This library publishes no variables, so Figma doesn’t expose its name to plugins. Name it
+        so you and your team can verify the right design system — saved with this file.
+      </p>
+      <div className="input mt8">
+        <input
+          aria-label="Library name"
+          placeholder="e.g. DUPLICATED - AiSound - Design System"
+          value={draft}
+          maxLength={60}
+          onChange={(event) => setDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && draft.trim()) {
+              send({ type: 'library-label:set', label: draft });
+              setEditing(false);
+            }
+          }}
+        />
+        <button
+          className="linklike"
+          disabled={!draft.trim()}
+          onClick={() => {
+            send({ type: 'library-label:set', label: draft });
+            setEditing(false);
+          }}
+        >
+          Save
+        </button>
+      </div>
     </div>
   );
 }
