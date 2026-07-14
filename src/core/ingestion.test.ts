@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { summarizeIngestion } from './ingestion';
+import { normalizeLibraryLabel, summarizeIngestion } from './ingestion';
 import type { IngestionInput } from './types';
 
 const named = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `item-${i}` }));
@@ -75,6 +75,25 @@ describe('summarizeIngestion (FR-01 / AGU-5)', () => {
     );
     expect(summary.status).toBe('no-library');
     expect(summary.detection).toBe('none');
+  });
+
+  // AGU-21: user-provided label for usage-detected libraries (Figma exposes
+  // no name for variable-less libraries).
+  describe('normalizeLibraryLabel', () => {
+    test('trims and collapses internal whitespace', () => {
+      expect(normalizeLibraryLabel('  DUPLICATED - AiSound  -  Design System  ')).toBe(
+        'DUPLICATED - AiSound - Design System'
+      );
+    });
+
+    test('caps at 60 characters', () => {
+      expect(normalizeLibraryLabel('x'.repeat(80))).toHaveLength(60);
+    });
+
+    test('empty or whitespace-only input yields null', () => {
+      expect(normalizeLibraryLabel('')).toBeNull();
+      expect(normalizeLibraryLabel('   ')).toBeNull();
+    });
   });
 
   // AGU-16: the user must be able to verify WHICH design system was read.

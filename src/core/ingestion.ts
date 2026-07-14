@@ -6,6 +6,15 @@ import type { IngestionInput, IngestionSummary } from './types';
  * the Plugin API cannot enable a library, so the UI must link the user
  * to Figma's own "enable library" step.
  */
+/**
+ * AGU-21: user-provided display label for usage-detected libraries — Figma
+ * exposes no name for variable-less libraries, so the user supplies one.
+ */
+export function normalizeLibraryLabel(raw: string): string | null {
+  const cleaned = raw.replace(/\s+/g, ' ').trim().slice(0, 60).trim();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
 export function summarizeIngestion(input: IngestionInput): IngestionSummary {
   const libraryNames: string[] = [];
   for (const collection of input.libraryCollections) {

@@ -359,6 +359,36 @@ body {
   border-bottom: 1px solid var(--color-border);
 }
 
+.libname-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* Small inline text action, still a ≥44px-tall target via padding. */
+.linklike {
+  background: transparent;
+  border: 0;
+  color: var(--color-accent-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  cursor: pointer;
+  padding: var(--space-3) var(--space-2);
+  min-height: var(--tap-min);
+  transition: filter 0.12s ease;
+}
+
+.linklike:hover:not(:disabled) {
+  filter: brightness(1.15);
+  text-decoration: underline;
+}
+
+.linklike:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .btn {
   min-height: var(--tap-min); /* WCAG 2.2 target size */
   border-radius: var(--radius-md);
