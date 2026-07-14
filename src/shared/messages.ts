@@ -18,10 +18,19 @@ export interface SelectionInfo {
   frameName: string | null;
 }
 
-/** FR-10 settings snapshot — the key itself never crosses to the UI. */
+/** P2 FR-11: configured design-system source (token never crosses in full). */
+export interface DsSourceState {
+  fileKey: string;
+  /** REST-verified file name, captured at Test time. */
+  fileName: string;
+  maskedToken: string;
+}
+
+/** FR-10 settings snapshot — secrets never cross to the UI in full. */
 export interface SettingsState {
   provider: ProviderId;
   maskedKey: string | null;
+  dsSource: DsSourceState | null;
 }
 
 /** Messages posted from the plugin main thread to the iframe UI. */
@@ -45,6 +54,8 @@ export type PluginToUi =
   | { type: 'settings:state'; settings: SettingsState }
   | { type: 'settings:testing' }
   | { type: 'settings:test-result'; ok: boolean; message: string; hint?: string }
+  | { type: 'ds-source:testing' }
+  | { type: 'ds-source:test-result'; ok: boolean; message: string; hint?: string }
   | { type: 'heuristic:skipped'; reason: 'not-configured' | 'declined' }
   | { type: 'heuristic:consent-needed'; providerLabel: string }
   | { type: 'heuristic:running' }
@@ -62,5 +73,7 @@ export type UiToPlugin =
   | { type: 'settings:get' }
   | { type: 'settings:save-and-test'; provider: ProviderId; key: string }
   | { type: 'settings:clear' }
+  | { type: 'ds-source:save-and-test'; url: string; token: string }
+  | { type: 'ds-source:clear' }
   | { type: 'heuristic:consent'; granted: boolean }
   | { type: 'heuristic:retry' };

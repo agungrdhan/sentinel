@@ -17,11 +17,12 @@ describe('manifest.json runtime permissions (AGU-15)', () => {
     expect(manifest.documentAccess).toBe('dynamic-page');
   });
 
-  test('allowlists exactly the three AI provider domains (FR-10)', () => {
+  test('allowlists exactly the AI providers + Figma REST API (FR-10, FR-11)', () => {
     expect(manifest.networkAccess.allowedDomains).toEqual([
       'https://api.anthropic.com',
       'https://api.openai.com',
-      'https://generativelanguage.googleapis.com'
+      'https://generativelanguage.googleapis.com',
+      'https://api.figma.com'
     ]);
   });
 });

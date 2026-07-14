@@ -1,6 +1,12 @@
 /// <reference types="@figma/plugin-typings" />
 import { toScannable, type FigmaLikeNode } from './core/adapter';
 import { scanConsistency } from './core/consistency';
+import {
+  buildFileNameRequest,
+  classifyFigmaRestError,
+  parseFigmaFileKey,
+  parseFileName
+} from './core/figmarest';
 import { normalizeLibraryLabel, summarizeIngestion } from './core/ingestion';
 import {
   buildComponentRow,
@@ -354,15 +360,76 @@ async function loadSettings(): Promise<StoredSettings | null> {
   return stored && stored.key ? stored : null;
 }
 
+/* ---- P2 FR-11: design-system source (REST file URL + token) ---- */
+
+const DS_SOURCE_KEY = 'sentinel.dsSource';
+
+interface StoredDsSource {
+  fileKey: string;
+  fileName: string;
+  token: string;
+}
+
+async function loadDsSource(): Promise<StoredDsSource | null> {
+  const stored = (await figma.clientStorage.getAsync(DS_SOURCE_KEY)) as StoredDsSource | undefined;
+  return stored && stored.token && stored.fileKey ? stored : null;
+}
+
 async function postSettingsState(): Promise<void> {
-  const stored = await loadSettings();
+  const [stored, dsSource] = await Promise.all([loadSettings(), loadDsSource()]);
   post({
     type: 'settings:state',
     settings: {
       provider: stored?.provider ?? 'anthropic',
-      maskedKey: stored ? maskKey(stored.key) : null
+      maskedKey: stored ? maskKey(stored.key) : null,
+      dsSource: dsSource
+        ? {
+            fileKey: dsSource.fileKey,
+            fileName: dsSource.fileName,
+            maskedToken: maskKey(dsSource.token)
+          }
+        : null
     }
   });
+}
+
+/** Verify URL + token against the Figma API; persist only when both work. */
+async function testAndSaveDsSource(url: string, token: string): Promise<void> {
+  post({ type: 'ds-source:testing' });
+  const fileKey = parseFigmaFileKey(url);
+  if (!fileKey) {
+    post({
+      type: 'ds-source:test-result',
+      ok: false,
+      message: 'That doesn’t look like a Figma file URL.',
+      hint: 'Paste the design system file’s URL, e.g. https://www.figma.com/design/<key>/<name>.'
+    });
+    return;
+  }
+  const { status, json } = await doFetch(buildFileNameRequest(fileKey, token.trim()));
+  if (status !== null && status >= 200 && status < 300) {
+    const fileName = parseFileName(json);
+    if (!fileName) {
+      post({
+        type: 'ds-source:test-result',
+        ok: false,
+        message: 'The Figma API returned an unexpected response.',
+        hint: 'Try again — if it persists, re-check the file URL.'
+      });
+      return;
+    }
+    await figma.clientStorage.setAsync(DS_SOURCE_KEY, { fileKey, fileName, token: token.trim() });
+    await postSettingsState();
+    post({ type: 'ds-source:test-result', ok: true, message: `Connected — reading “${fileName}”. Source saved.` });
+  } else {
+    const error = classifyFigmaRestError(status);
+    post({ type: 'ds-source:test-result', ok: false, message: error.message, hint: error.hint });
+  }
+}
+
+async function clearDsSource(): Promise<void> {
+  await figma.clientStorage.deleteAsync(DS_SOURCE_KEY);
+  await postSettingsState();
 }
 
 interface FetchOutcome {
@@ -548,6 +615,12 @@ figma.ui.onmessage = (message: UiToPlugin) => {
       break;
     case 'settings:clear':
       void clearSettings();
+      break;
+    case 'ds-source:save-and-test':
+      void testAndSaveDsSource(message.url, message.token);
+      break;
+    case 'ds-source:clear':
+      void clearDsSource();
       break;
     case 'heuristic:consent':
       if (message.granted) {
