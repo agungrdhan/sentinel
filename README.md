@@ -21,4 +21,19 @@ CLAUDE.md · standards/ · skills/   framework (standards the agent follows)
 PRD.md                             product requirements
 design/                            tokens.css, tokens.md, mockups.html
 PHASE-3-KICKOFF.md                 how to start the build in Claude Code
+manifest.json                      Figma plugin manifest
+src/core/                          pure scan/scoring logic (unit-tested)
+src/main.ts                        plugin main thread (Figma API)
+src/ui/                            React iframe UI (design/tokens.css)
 ```
+
+## Development
+```
+npm install
+npm run build          # bundle dist/main.js + dist/ui.html
+npm run watch          # rebuild on change
+npm run test:coverage  # vitest, 80% gate on src/core
+npm run lint           # eslint
+npm run typecheck      # tsc --noEmit
+```
+Load in Figma: Plugins → Development → Import plugin from manifest… → `manifest.json`.
