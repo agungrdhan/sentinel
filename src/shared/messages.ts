@@ -1,4 +1,6 @@
+import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
+import type { ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
 
 /** One entry in the FR-03 screen picker. */
@@ -15,6 +17,12 @@ export interface SelectionInfo {
   frameName: string | null;
 }
 
+/** FR-10 settings snapshot — the key itself never crosses to the UI. */
+export interface SettingsState {
+  provider: ProviderId;
+  maskedKey: string | null;
+}
+
 /** Messages posted from the plugin main thread to the iframe UI. */
 export type PluginToUi =
   | { type: 'ingestion:loading' }
@@ -29,7 +37,15 @@ export type PluginToUi =
   | { type: 'selection'; selection: SelectionInfo }
   | { type: 'scan:running'; frameName: string }
   | { type: 'scan:result'; frameName: string; result: ConsistencyResult }
-  | { type: 'scan:error'; message: string };
+  | { type: 'scan:error'; message: string }
+  | { type: 'settings:state'; settings: SettingsState }
+  | { type: 'settings:testing' }
+  | { type: 'settings:test-result'; ok: boolean; message: string; hint?: string }
+  | { type: 'heuristic:skipped'; reason: 'not-configured' | 'declined' }
+  | { type: 'heuristic:consent-needed'; providerLabel: string }
+  | { type: 'heuristic:running' }
+  | { type: 'heuristic:result'; evaluation: HeuristicEvaluation }
+  | { type: 'heuristic:error'; message: string; hint: string };
 
 /** Messages posted from the iframe UI to the plugin main thread. */
 export type UiToPlugin =
@@ -37,4 +53,9 @@ export type UiToPlugin =
   | { type: 'inspection:load' }
   | { type: 'screens:list' }
   | { type: 'screens:select'; id: string }
-  | { type: 'scan:run' };
+  | { type: 'scan:run' }
+  | { type: 'settings:get' }
+  | { type: 'settings:save-and-test'; provider: ProviderId; key: string }
+  | { type: 'settings:clear' }
+  | { type: 'heuristic:consent'; granted: boolean }
+  | { type: 'heuristic:retry' };

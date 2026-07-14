@@ -1,7 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
+import { PROVIDERS, type ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
-import type { PluginToUi, ScreenItem, SelectionInfo, UiToPlugin } from '../shared/messages';
+import type {
+  PluginToUi,
+  ScreenItem,
+  SelectionInfo,
+  SettingsState,
+  UiToPlugin
+} from '../shared/messages';
 
 const ENABLE_LIBRARY_HELP_URL =
   'https://help.figma.com/hc/en-us/articles/360038743434-Enable-libraries-in-team-files';
@@ -34,17 +42,35 @@ type ScanState =
   | { phase: 'error'; message: string }
   | { phase: 'done'; frameName: string; result: ConsistencyResult };
 
+type HeuristicState =
+  | { phase: 'idle' }
+  | { phase: 'skipped'; reason: 'not-configured' | 'declined' }
+  | { phase: 'consent'; providerLabel: string }
+  | { phase: 'running' }
+  | { phase: 'error'; message: string; hint: string }
+  | { phase: 'done'; evaluation: HeuristicEvaluation };
+
+type TestState =
+  | { phase: 'idle' }
+  | { phase: 'testing' }
+  | { phase: 'done'; ok: boolean; message: string; hint?: string };
+
 const STEP_INDEX: Record<Step, number> = { ds: 1, inspect: 2, select: 3 };
 
 export function App() {
   const [step, setStep] = useState<Step>('ds');
+  const [showSettings, setShowSettings] = useState(false);
   const [ingestion, setIngestion] = useState<IngestionState>({ phase: 'loading' });
   const [inspection, setInspection] = useState<InspectionState>({ phase: 'idle' });
   const [screens, setScreens] = useState<ScreensState>({ phase: 'idle' });
   const [scan, setScan] = useState<ScanState>({ phase: 'idle' });
+  const [heuristic, setHeuristic] = useState<HeuristicState>({ phase: 'idle' });
+  const [settings, setSettings] = useState<SettingsState | null>(null);
+  const [test, setTest] = useState<TestState>({ phase: 'idle' });
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
 
   useEffect(() => {
+    send({ type: 'settings:get' });
     const onMessage = (event: MessageEvent<{ pluginMessage?: PluginToUi }>) => {
       const message = event.data.pluginMessage;
       if (!message) return;
@@ -81,12 +107,37 @@ export function App() {
           break;
         case 'scan:running':
           setScan({ phase: 'running', frameName: message.frameName });
+          setHeuristic({ phase: 'idle' });
           break;
         case 'scan:result':
           setScan({ phase: 'done', frameName: message.frameName, result: message.result });
           break;
         case 'scan:error':
           setScan({ phase: 'blocked', message: message.message });
+          break;
+        case 'settings:state':
+          setSettings(message.settings);
+          break;
+        case 'settings:testing':
+          setTest({ phase: 'testing' });
+          break;
+        case 'settings:test-result':
+          setTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
+        case 'heuristic:skipped':
+          setHeuristic({ phase: 'skipped', reason: message.reason });
+          break;
+        case 'heuristic:consent-needed':
+          setHeuristic({ phase: 'consent', providerLabel: message.providerLabel });
+          break;
+        case 'heuristic:running':
+          setHeuristic({ phase: 'running' });
+          break;
+        case 'heuristic:result':
+          setHeuristic({ phase: 'done', evaluation: message.evaluation });
+          break;
+        case 'heuristic:error':
+          setHeuristic({ phase: 'error', message: message.message, hint: message.hint });
           break;
       }
     };
@@ -105,23 +156,46 @@ export function App() {
           </span>
           Sentinel
         </div>
+        <button
+          className={showSettings ? 'gear on' : 'gear'}
+          aria-label={showSettings ? 'Close settings' : 'Settings'}
+          aria-pressed={showSettings}
+          onClick={() => setShowSettings((open) => !open)}
+        >
+          ⚙
+        </button>
       </header>
-      <nav className="steps" aria-label={`Step ${activeStep} of 4`}>
-        {[1, 2, 3, 4].map((n) => (
-          <span key={n} className={n <= activeStep ? 'dot on' : 'dot'} />
-        ))}
-      </nav>
+      {!showSettings && (
+        <nav className="steps" aria-label={`Step ${activeStep} of 4`}>
+          {[1, 2, 3, 4].map((n) => (
+            <span key={n} className={n <= activeStep ? 'dot on' : 'dot'} />
+          ))}
+        </nav>
+      )}
       <main className="body">
-        <Router
-          step={step}
-          setStep={setStep}
-          ingestion={ingestion}
-          inspection={inspection}
-          screens={screens}
-          scan={scan}
-          setScan={setScan}
-          selection={selection}
-        />
+        {showSettings ? (
+          <Settings
+            settings={settings}
+            test={test}
+            onBack={() => {
+              setTest({ phase: 'idle' });
+              setShowSettings(false);
+            }}
+          />
+        ) : (
+          <Router
+            step={step}
+            setStep={setStep}
+            ingestion={ingestion}
+            inspection={inspection}
+            screens={screens}
+            scan={scan}
+            setScan={setScan}
+            heuristic={heuristic}
+            selection={selection}
+            openSettings={() => setShowSettings(true)}
+          />
+        )}
       </main>
     </div>
   );
@@ -135,9 +209,11 @@ function Router(props: {
   screens: ScreensState;
   scan: ScanState;
   setScan: (state: ScanState) => void;
+  heuristic: HeuristicState;
   selection: SelectionInfo;
+  openSettings: () => void;
 }) {
-  const { step, setStep, ingestion, inspection, screens, scan, setScan, selection } = props;
+  const { step, setStep, ingestion, inspection, screens, scan, setScan, heuristic, selection } = props;
 
   if (ingestion.phase === 'loading') {
     return (
@@ -169,7 +245,7 @@ function Router(props: {
     return (
       <div role="status" aria-live="polite">
         <p className="eyebrow">Evaluating “{scan.frameName}”</p>
-        <p className="h">Running consistency check…</p>
+        <p className="h">Running checks…</p>
         <div className="card mt12">
           <div className="prog">
             <span className="ico ico-run" aria-hidden="true">
@@ -178,6 +254,15 @@ function Router(props: {
             <div>
               <b>Consistency</b>
               <div className="muted">Checking bound tokens and styles</div>
+            </div>
+          </div>
+          <div className="prog">
+            <span className="ico ico-wait" aria-hidden="true">
+              2
+            </span>
+            <div>
+              <b>Heuristics (AI)</b>
+              <div className="muted">Queued · via your provider</div>
             </div>
           </div>
         </div>
@@ -190,6 +275,8 @@ function Router(props: {
       <Report
         frameName={scan.frameName}
         result={scan.result}
+        heuristic={heuristic}
+        openSettings={props.openSettings}
         onBack={() => {
           setScan({ phase: 'idle' });
           setStep('select');
@@ -505,9 +592,21 @@ function scoreBand(score: number): 'ok' | 'warn' | 'bad' {
 }
 
 const BAND_LABEL = { ok: 'On system', warn: 'Needs work', bad: 'Off system' } as const;
+const SEVERITY_LABEL: Record<number, string> = {
+  1: 'Cosmetic',
+  2: 'Minor',
+  3: 'Major',
+  4: 'Critical'
+};
 
-function Report(props: { frameName: string; result: ConsistencyResult; onBack: () => void }) {
-  const { result } = props;
+function Report(props: {
+  frameName: string;
+  result: ConsistencyResult;
+  heuristic: HeuristicState;
+  openSettings: () => void;
+  onBack: () => void;
+}) {
+  const { result, heuristic } = props;
   const band = scoreBand(result.score);
 
   return (
@@ -517,36 +616,234 @@ function Report(props: { frameName: string; result: ConsistencyResult; onBack: (
         <span className={`chip chip-${band}`}>{BAND_LABEL[band]}</span>
       </div>
 
-      <div className="tile mt12" role="status">
-        <div className={`n ${band}`}>{result.score}%</div>
-        <div className="l">Consistency</div>
-        <p className="muted mt8">
-          {result.boundDecisions} of {result.totalDecisions} design decisions bound ·{' '}
-          {result.nodesScanned} layers scanned
-        </p>
+      <div className="scoretiles mt12">
+        <div className="tile" role="status">
+          <div className={`n ${band}`}>{result.score}%</div>
+          <div className="l">Consistency</div>
+        </div>
+        <div className="tile" role="status">
+          {heuristic.phase === 'done' ? (
+            <div className={`n ${scoreBand(heuristic.evaluation.uhs)}`}>{heuristic.evaluation.uhs}</div>
+          ) : (
+            <div className="n muted-n">—</div>
+          )}
+          <div className="l">Heuristics UHS</div>
+        </div>
       </div>
 
+      <p className="eyebrow">Consistency · {result.violations.length} issues</p>
       {result.violations.length === 0 ? (
-        <p className="alert alert-ok mt12">✓ Every design decision is bound to a token or style.</p>
+        <p className="alert alert-ok">✓ Every design decision is bound to a token or style.</p>
       ) : (
-        <>
-          <p className="eyebrow mt16">Off-system layers · {result.violations.length}</p>
-          <ul className="issues">
-            {result.violations.map((violation, index) => (
-              <li className="issue" key={`${violation.nodeId}-${violation.property}-${index}`}>
-                <div className="t">
-                  {violation.nodeName}
-                  <span className="chip chip-bad">{violation.property}</span>
-                </div>
-                {violation.detail && <div className="d">{violation.detail}</div>}
-              </li>
-            ))}
-          </ul>
-        </>
+        <ul className="issues scroll-tall">
+          {result.violations.map((violation, index) => (
+            <li className="issue" key={`${violation.nodeId}-${violation.property}-${index}`}>
+              <div className="t">
+                {violation.nodeName}
+                <span className="chip chip-bad">{violation.property}</span>
+              </div>
+              {violation.detail && <div className="d">{violation.detail}</div>}
+            </li>
+          ))}
+        </ul>
       )}
+
+      <p className="eyebrow mt16">Heuristics (AI)</p>
+      <HeuristicSection heuristic={heuristic} openSettings={props.openSettings} />
 
       <button className="btn btn-secondary mt16" onClick={props.onBack}>
         ← Scan another frame
+      </button>
+    </div>
+  );
+}
+
+function HeuristicSection(props: { heuristic: HeuristicState; openSettings: () => void }) {
+  const { heuristic } = props;
+
+  switch (heuristic.phase) {
+    case 'idle':
+    case 'running':
+      return (
+        <div className="card" role="status" aria-live="polite">
+          <div className="prog">
+            <span className="ico ico-run" aria-hidden="true">
+              ▶
+            </span>
+            <div>
+              <b>Evaluating with AI…</b>
+              <div className="muted">Scoring Nielsen’s 10 heuristics from the screen image.</div>
+            </div>
+          </div>
+        </div>
+      );
+    case 'skipped':
+      return (
+        <div className="card">
+          <p className="muted">
+            {heuristic.reason === 'not-configured'
+              ? 'AI not configured — the consistency results above are unaffected.'
+              : 'Skipped — the screen image was not sent.'}
+          </p>
+          {heuristic.reason === 'not-configured' ? (
+            <button className="btn btn-secondary mt12" onClick={props.openSettings}>
+              Set up AI provider
+            </button>
+          ) : (
+            <button
+              className="btn btn-secondary mt12"
+              onClick={() => send({ type: 'heuristic:consent', granted: true })}
+            >
+              Send image & evaluate
+            </button>
+          )}
+        </div>
+      );
+    case 'consent':
+      return (
+        <div className="card">
+          <p className="muted">
+            Sentinel will send this screen’s image to <b>{heuristic.providerLabel}</b> (your key,
+            over HTTPS) to score the heuristics. Nothing else is sent, and only when you evaluate.
+          </p>
+          <button
+            className="btn btn-primary mt12"
+            onClick={() => send({ type: 'heuristic:consent', granted: true })}
+          >
+            Send image & evaluate
+          </button>
+          <button
+            className="btn btn-ghost mt8"
+            onClick={() => send({ type: 'heuristic:consent', granted: false })}
+          >
+            Skip AI evaluation
+          </button>
+        </div>
+      );
+    case 'error':
+      return (
+        <div className="card" role="alert">
+          <p className="alert alert-bad">{heuristic.message}</p>
+          <p className="muted mt8">{heuristic.hint}</p>
+          <button className="btn btn-secondary mt12" onClick={() => send({ type: 'heuristic:retry' })}>
+            Retry AI evaluation
+          </button>
+        </div>
+      );
+    case 'done': {
+      const flagged = heuristic.evaluation.heuristics.filter((h) => h.severity > 0);
+      return (
+        <div>
+          {flagged.length === 0 ? (
+            <p className="alert alert-ok">✓ No heuristic violations found on this screen.</p>
+          ) : (
+            <ul className="issues scroll-tall">
+              {flagged.map((h) => (
+                <li className="issue" key={h.id}>
+                  <div className="t">
+                    {h.id} · {h.title}
+                    <span className={h.severity >= 3 ? 'chip chip-bad' : 'chip chip-warn'}>
+                      {SEVERITY_LABEL[h.severity]}
+                    </span>
+                  </div>
+                  {h.finding && <div className="d">{h.finding}</div>}
+                  {h.recommendation && <div className="rec">→ {h.recommendation}</div>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="muted mt8">AI-generated — scores can vary between runs.</p>
+        </div>
+      );
+    }
+  }
+}
+
+function Settings(props: { settings: SettingsState | null; test: TestState; onBack: () => void }) {
+  const { settings, test } = props;
+  const [provider, setProvider] = useState<ProviderId>(settings?.provider ?? 'anthropic');
+  const [key, setKey] = useState('');
+  const [reveal, setReveal] = useState(false);
+
+  useEffect(() => {
+    if (settings) setProvider(settings.provider);
+  }, [settings]);
+
+  const keyHint = PROVIDERS.find((p) => p.id === provider)?.keyHint ?? '';
+
+  return (
+    <div>
+      <p className="h">AI provider</p>
+      <p className="muted">
+        Used for the heuristic evaluation. Your key is stored on this device only and sent only to
+        the selected provider over HTTPS.
+      </p>
+
+      <div className="select mt12" role="radiogroup" aria-label="AI provider">
+        {PROVIDERS.map((p) => (
+          <button
+            key={p.id}
+            role="radio"
+            aria-checked={provider === p.id}
+            className={provider === p.id ? 'opt on' : 'opt'}
+            onClick={() => setProvider(p.id)}
+          >
+            {p.label}
+          </button>
+        ))}
+      </div>
+
+      <div className="field">
+        <label className="label" htmlFor="api-key">
+          API key
+        </label>
+        <div className="input">
+          <input
+            id="api-key"
+            type={reveal ? 'text' : 'password'}
+            placeholder={settings?.maskedKey ?? keyHint}
+            value={key}
+            onChange={(event) => setKey(event.target.value)}
+            autoComplete="off"
+          />
+          <button
+            className="eye"
+            aria-label={reveal ? 'Hide key' : 'Show key'}
+            aria-pressed={reveal}
+            onClick={() => setReveal((r) => !r)}
+          >
+            👁
+          </button>
+        </div>
+        {settings?.maskedKey && (
+          <p className="muted mt8">Saved key: {settings.maskedKey}</p>
+        )}
+      </div>
+
+      <button
+        className="btn btn-primary mt16"
+        disabled={test.phase === 'testing' || key.trim().length === 0}
+        onClick={() => send({ type: 'settings:save-and-test', provider, key: key.trim() })}
+      >
+        {test.phase === 'testing' ? 'Testing…' : 'Test connection'}
+      </button>
+
+      {test.phase === 'done' && (
+        <p className={test.ok ? 'alert alert-ok mt12' : 'alert alert-bad mt12'} role="status">
+          {test.ok ? '✓ ' : '✕ '}
+          {test.message}
+          {test.hint && <span className="hint"> {test.hint}</span>}
+        </p>
+      )}
+
+      {settings?.maskedKey && (
+        <button className="btn btn-ghost mt8" onClick={() => send({ type: 'settings:clear' })}>
+          Clear key
+        </button>
+      )}
+
+      <button className="btn btn-secondary mt16" onClick={props.onBack}>
+        ← Back
       </button>
     </div>
   );

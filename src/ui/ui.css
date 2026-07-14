@@ -57,6 +57,103 @@ body {
   flex: 1;
 }
 
+.gear {
+  width: var(--tap-min);
+  height: var(--tap-min);
+  border-radius: var(--radius-sm);
+  display: grid;
+  place-items: center;
+  color: var(--color-accent);
+  background: transparent;
+  border: 1px solid transparent;
+  cursor: pointer;
+  font-size: var(--text-lg);
+}
+
+.gear.on {
+  border-color: var(--color-border-strong);
+  background: var(--color-elevated);
+}
+
+.select {
+  display: flex;
+  gap: 6px;
+}
+
+.opt {
+  flex: 1;
+  text-align: center;
+  font-family: var(--font-sans);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  min-height: var(--tap-min);
+  padding: 9px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  background: var(--color-surface);
+  cursor: pointer;
+}
+
+.opt.on {
+  border-color: var(--color-accent);
+  color: var(--color-text);
+  background: var(--color-elevated);
+}
+
+.field {
+  margin-top: var(--space-4);
+}
+
+.label {
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+  margin-bottom: 6px;
+  display: block;
+}
+
+.input {
+  display: flex;
+  align-items: center;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  padding: 0 var(--space-2) 0 10px;
+  min-height: var(--tap-min);
+}
+
+.input:focus-within {
+  border-color: var(--color-focus);
+  box-shadow: 0 0 0 2px rgba(179, 206, 140, 0.35);
+}
+
+.input input {
+  flex: 1;
+  min-width: 0;
+  background: none;
+  border: 0;
+  color: var(--color-text);
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  outline: none;
+  letter-spacing: 0.08em;
+}
+
+.eye {
+  color: var(--color-text-muted);
+  font-size: var(--text-md);
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  padding: var(--space-2);
+  min-width: 36px;
+  min-height: 36px;
+}
+
+.hint {
+  opacity: 0.9;
+}
+
 .steps {
   display: flex;
   gap: 5px;
@@ -365,6 +462,40 @@ body {
 .ico-run {
   background: var(--color-accent);
   color: var(--color-on-accent);
+}
+
+.ico-wait {
+  background: var(--color-elevated);
+  color: var(--color-text-muted);
+  border: 1px solid var(--color-border);
+}
+
+.card .prog + .prog {
+  border-top: 1px solid var(--color-border);
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+}
+
+.scoretiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+  margin-bottom: 14px;
+}
+
+.muted-n {
+  color: var(--color-text-muted);
+}
+
+.scroll-tall {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.rec {
+  font-size: var(--text-sm);
+  color: var(--color-accent-text);
+  margin-top: 6px;
 }
 
 .tile {
