@@ -11,8 +11,9 @@
     "allowedDomains": [
       "https://api.anthropic.com",
       "https://api.openai.com",
-      "https://generativelanguage.googleapis.com"
+      "https://generativelanguage.googleapis.com",
+      "https://api.figma.com"
     ],
-    "reasoning": "BYO-key heuristic evaluation: the selected screen image is sent only to the user's chosen AI provider over HTTPS (FR-07/FR-10)."
+    "reasoning": "BYO-key heuristic evaluation sends the selected screen image only to the user's chosen AI provider over HTTPS (FR-07/FR-10); the Figma REST API is used with the user's own token to read their design system file by URL (FR-11)."
   }
 }

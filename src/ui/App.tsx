@@ -76,6 +76,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [libraryLabel, setLibraryLabel] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
+  const [dsTest, setDsTest] = useState<TestState>({ phase: 'idle' });
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
 
   useEffect(() => {
@@ -141,6 +142,12 @@ export function App() {
         case 'settings:test-result':
           setTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
           break;
+        case 'ds-source:testing':
+          setDsTest({ phase: 'testing' });
+          break;
+        case 'ds-source:test-result':
+          setDsTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
         case 'heuristic:skipped':
           setHeuristic({ phase: 'skipped', reason: message.reason });
           break;
@@ -194,8 +201,10 @@ export function App() {
           <Settings
             settings={settings}
             test={test}
+            dsTest={dsTest}
             onBack={() => {
               setTest({ phase: 'idle' });
+              setDsTest({ phase: 'idle' });
               setShowSettings(false);
             }}
           />
@@ -1010,7 +1019,113 @@ function HeuristicSection(props: { heuristic: HeuristicState; openSettings: () =
   }
 }
 
-function Settings(props: { settings: SettingsState | null; test: TestState; onBack: () => void }) {
+/** P2 FR-11: DS file URL + Figma PAT — the definitive library read. */
+function DsSourceSection(props: { settings: SettingsState | null; test: TestState }) {
+  const { test } = props;
+  const dsSource = props.settings?.dsSource ?? null;
+  const [url, setUrl] = useState('');
+  const [token, setToken] = useState('');
+  const [reveal, setReveal] = useState(false);
+
+  return (
+    <div className="mt16 section-block">
+      <p className="h">Design system source</p>
+      <p className="muted">
+        Read your design system file directly via the Figma API — exact name and full catalog,
+        even when the library publishes no variables. Your token stays on this device.
+      </p>
+
+      {dsSource && (
+        <div className="card mt12">
+          <div className="row">
+            <span>
+              <b>{dsSource.fileName}</b>
+              <span className="tok-type">Verified via Figma API · token {dsSource.maskedToken}</span>
+            </span>
+            <span className="chip chip-ok">✓ Connected</span>
+          </div>
+        </div>
+      )}
+
+      <div className="field">
+        <label className="label" htmlFor="ds-url">
+          Design system file URL
+        </label>
+        <div className="input">
+          <input
+            id="ds-url"
+            type="text"
+            placeholder="https://www.figma.com/design/…"
+            value={url}
+            onChange={(event) => setUrl(event.target.value)}
+            autoComplete="off"
+          />
+        </div>
+      </div>
+
+      <div className="field">
+        <label className="label" htmlFor="ds-token">
+          Figma personal access token
+        </label>
+        <div className="input">
+          <input
+            id="ds-token"
+            type={reveal ? 'text' : 'password'}
+            placeholder="figd_…"
+            value={token}
+            onChange={(event) => setToken(event.target.value)}
+            autoComplete="off"
+          />
+          <button
+            className="eye"
+            aria-label={reveal ? 'Hide token' : 'Show token'}
+            aria-pressed={reveal}
+            onClick={() => setReveal((r) => !r)}
+          >
+            {reveal ? <EyeOffIcon /> : <EyeIcon />}
+          </button>
+        </div>
+        <p className="muted mt8">Figma → Settings → Security → Personal access tokens (file read scope).</p>
+      </div>
+
+      <button
+        className="btn btn-primary mt16"
+        disabled={test.phase === 'testing' || url.trim().length === 0 || token.trim().length === 0}
+        onClick={() => send({ type: 'ds-source:save-and-test', url: url.trim(), token: token.trim() })}
+      >
+        {test.phase === 'testing' ? (
+          <>
+            <LoaderCircleIcon className="spin" />
+            Testing…
+          </>
+        ) : (
+          'Test & save source'
+        )}
+      </button>
+
+      {test.phase === 'done' && (
+        <p className={test.ok ? 'alert alert-ok mt12' : 'alert alert-bad mt12'} role="status">
+          {test.ok ? '✓ ' : '✕ '}
+          {test.message}
+          {test.hint && <span className="hint"> {test.hint}</span>}
+        </p>
+      )}
+
+      {dsSource && (
+        <button className="btn btn-ghost mt8" onClick={() => send({ type: 'ds-source:clear' })}>
+          Clear design system source
+        </button>
+      )}
+    </div>
+  );
+}
+
+function Settings(props: {
+  settings: SettingsState | null;
+  test: TestState;
+  dsTest: TestState;
+  onBack: () => void;
+}) {
   const { settings, test } = props;
   const [provider, setProvider] = useState<ProviderId>(settings?.provider ?? 'anthropic');
   const [key, setKey] = useState('');
@@ -1092,6 +1207,8 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
           Clear key
         </button>
       )}
+
+      <DsSourceSection settings={settings} test={props.dsTest} />
 
       <button className="btn btn-secondary mt16" onClick={props.onBack}>
         ← Back
