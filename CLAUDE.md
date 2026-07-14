@@ -133,6 +133,13 @@ Execute phases in order. Each phase has an exit gate that must pass before advan
   UHS scoring formula.
 - **Accessibility:** Target **WCAG 2.2 AA** per `standards/ACCESSIBILITY.md` (contrast ≥ 4.5:1
   for normal text, full keyboard navigation, 44×44px minimum touch targets).
+- **Icons:** Source all UI icons from **Lucide** (https://lucide.dev, ISC license) — pull any
+  relevant icon from there rather than drawing ad-hoc glyphs. Usage rules: **inline the SVG**
+  (plugin-iframe/artifact CSPs forbid CDN loads; fetch official sources from
+  `https://unpkg.com/lucide-static@latest/icons/<name>.svg` and record the version); keep
+  `stroke="currentColor"` so design tokens control color; keep the 24px viewBox and 2px stroke
+  for visual consistency; mark decorative icons `aria-hidden` and label the parent control
+  instead; **never use emoji as UI glyphs** (they render inconsistently across platforms).
 
 > **Canonical accessibility target: WCAG 2.2 AA.** All standards files
 > (`standards/PRD-Standard-Framework.md`, `standards/ACCESSIBILITY.md`,
