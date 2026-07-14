@@ -1,3 +1,4 @@
+import type { DsCatalog } from '../core/figmarest';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
 import type { ProviderId } from '../core/providers';
@@ -56,6 +57,9 @@ export type PluginToUi =
   | { type: 'settings:test-result'; ok: boolean; message: string; hint?: string }
   | { type: 'ds-source:testing' }
   | { type: 'ds-source:test-result'; ok: boolean; message: string; hint?: string }
+  /** P2 FR-12: the REST-read design system catalog (null = source cleared). */
+  | { type: 'ds-catalog:result'; catalog: DsCatalog | null; fromCache: boolean }
+  | { type: 'ds-catalog:error'; message: string; hint: string }
   | { type: 'heuristic:skipped'; reason: 'not-configured' | 'declined' }
   | { type: 'heuristic:consent-needed'; providerLabel: string }
   | { type: 'heuristic:running' }

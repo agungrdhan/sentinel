@@ -40,6 +40,83 @@ export function parseFileName(response: unknown): string | null {
   return typeof name === 'string' && name.length > 0 ? name : null;
 }
 
+/* ---- P2 FR-12 (AGU-23): full published catalog ---- */
+
+export interface CatalogStyle {
+  key: string;
+  name: string;
+  /** REST style_type: FILL | TEXT | EFFECT | GRID. */
+  styleType: string;
+}
+
+export interface CatalogComponent {
+  key: string;
+  name: string;
+}
+
+/** The design system as read from the REST API. */
+export interface DsCatalog {
+  fileKey: string;
+  fileName: string;
+  fetchedAt: number;
+  styles: CatalogStyle[];
+  components: CatalogComponent[];
+  componentSets: CatalogComponent[];
+}
+
+const restHeaders = (token: string) => ({ 'X-Figma-Token': token });
+
+export function buildStylesRequest(fileKey: string, token: string): HttpRequest {
+  return {
+    url: `https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}/styles`,
+    method: 'GET',
+    headers: restHeaders(token)
+  };
+}
+
+export function buildComponentsRequest(fileKey: string, token: string): HttpRequest {
+  return {
+    url: `https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}/components`,
+    method: 'GET',
+    headers: restHeaders(token)
+  };
+}
+
+export function buildComponentSetsRequest(fileKey: string, token: string): HttpRequest {
+  return {
+    url: `https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}/component_sets`,
+    method: 'GET',
+    headers: restHeaders(token)
+  };
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export function parseStylesCatalog(response: unknown): CatalogStyle[] {
+  const items = (response as any)?.meta?.styles;
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((s: any) => typeof s?.key === 'string' && typeof s?.name === 'string')
+    .map((s: any) => ({ key: s.key, name: s.name, styleType: String(s.style_type ?? 'FILL') }));
+}
+
+/** Works for both /components and /component_sets envelopes. */
+export function parseComponentsCatalog(response: unknown): CatalogComponent[] {
+  const meta = (response as any)?.meta;
+  const items = meta?.components ?? meta?.component_sets;
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((c: any) => typeof c?.key === 'string' && typeof c?.name === 'string')
+    .map((c: any) => ({ key: c.key, name: c.name }));
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
+
+/** 15-minute TTL: fresh enough for a working session, kind to rate limits. */
+export const CATALOG_TTL_MS = 15 * 60 * 1000;
+
+export function isCatalogFresh(fetchedAt: number | undefined, now: number): boolean {
+  return typeof fetchedAt === 'number' && now - fetchedAt <= CATALOG_TTL_MS;
+}
+
 export type FigmaRestErrorKind = 'invalid-token' | 'no-access' | 'rate-limited' | 'network' | 'server';
 
 export interface FigmaRestError {

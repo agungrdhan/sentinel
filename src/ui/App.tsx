@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import type { DsCatalog } from '../core/figmarest';
 import { EyeIcon, EyeOffIcon, LoaderCircleIcon, SettingsIcon } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
@@ -77,6 +78,8 @@ export function App() {
   const [libraryLabel, setLibraryLabel] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
   const [dsTest, setDsTest] = useState<TestState>({ phase: 'idle' });
+  const [dsCatalog, setDsCatalog] = useState<DsCatalog | null>(null);
+  const [dsCatalogError, setDsCatalogError] = useState<{ message: string; hint: string } | null>(null);
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
 
   useEffect(() => {
@@ -147,6 +150,13 @@ export function App() {
           break;
         case 'ds-source:test-result':
           setDsTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
+        case 'ds-catalog:result':
+          setDsCatalog(message.catalog);
+          setDsCatalogError(null);
+          break;
+        case 'ds-catalog:error':
+          setDsCatalogError({ message: message.message, hint: message.hint });
           break;
         case 'heuristic:skipped':
           setHeuristic({ phase: 'skipped', reason: message.reason });
@@ -222,6 +232,8 @@ export function App() {
             selection={selection}
             rechecked={ingestionRuns > 1}
             libraryLabel={libraryLabel}
+            dsCatalog={dsCatalog}
+            dsCatalogError={dsCatalogError}
             openSettings={() => setShowSettings(true)}
           />
         )}
@@ -243,6 +255,8 @@ function Router(props: {
   selection: SelectionInfo;
   rechecked: boolean;
   libraryLabel: string | null;
+  dsCatalog: DsCatalog | null;
+  dsCatalogError: { message: string; hint: string } | null;
   openSettings: () => void;
 }) {
   const { step, setStep, ingestion, inspection, screens, scan, setScan, wcag, heuristic, selection } =
@@ -270,7 +284,9 @@ function Router(props: {
     );
   }
 
-  if (ingestion.summary.status === 'no-library') {
+  // FR-12: a REST-read catalog counts as a detected design system even when
+  // the Plugin-API signals (variables/usage) found nothing.
+  if (ingestion.summary.status === 'no-library' && !props.dsCatalog) {
     return (
       <NoLibrary
         counts={ingestion.summary.counts}
@@ -342,6 +358,7 @@ function Router(props: {
     return (
       <Inspection
         state={inspection}
+        dsCatalog={props.dsCatalog}
         onContinue={() => {
           setStep('select');
           send({ type: 'screens:list' });
@@ -359,6 +376,8 @@ function Router(props: {
       summary={ingestion.summary}
       elapsedMs={ingestion.elapsedMs}
       libraryLabel={props.libraryLabel}
+      dsCatalog={props.dsCatalog}
+      dsCatalogError={props.dsCatalogError}
       onContinue={() => {
         setStep('inspect');
         send({ type: 'inspection:load' });
@@ -430,20 +449,51 @@ function DesignSystem(props: {
   summary: IngestionSummary;
   elapsedMs: number;
   libraryLabel: string | null;
+  dsCatalog: DsCatalog | null;
+  dsCatalogError: { message: string; hint: string } | null;
   onContinue: () => void;
 }) {
   const { counts } = props.summary;
+  const catalog = props.dsCatalog;
   return (
     <div>
       <p className="eyebrow">Step 1 of 4</p>
       <p className="h">Design system detected</p>
       <p className="muted">
-        {props.summary.detection === 'usage'
-          ? `Detected via library styles/components used in this file (${(props.elapsedMs / 1000).toFixed(1)}s).`
-          : `Read from your enabled library in ${(props.elapsedMs / 1000).toFixed(1)}s.`}
+        {catalog
+          ? 'Read directly from your design system file via the Figma API.'
+          : props.summary.detection === 'usage'
+            ? `Detected via library styles/components used in this file (${(props.elapsedMs / 1000).toFixed(1)}s).`
+            : `Read from your enabled library in ${(props.elapsedMs / 1000).toFixed(1)}s.`}
       </p>
 
+      {props.dsCatalogError && (
+        <p className="alert alert-bad mt12" role="status">
+          {props.dsCatalogError.message} <span className="hint">{props.dsCatalogError.hint}</span>
+        </p>
+      )}
+
       <dl className="card mt12">
+        {catalog && (
+          <div className="row libname">
+            <dt>
+              <b>{catalog.fileName}</b>
+              <span className="tok-type">Verified via Figma API</span>
+            </dt>
+            <dd>
+              <span className="chip chip-ok">✓ Verified</span>
+            </dd>
+          </div>
+        )}
+        {catalog && (
+          <>
+            <CountRow label="Published styles" value={catalog.styles.length} />
+            <CountRow
+              label="Published components"
+              value={catalog.components.length + catalog.componentSets.length}
+            />
+          </>
+        )}
         {props.summary.libraryNames.map((libraryName) => (
           <div className="row libname" key={libraryName}>
             <dt>
@@ -454,7 +504,7 @@ function DesignSystem(props: {
             </dd>
           </div>
         ))}
-        {props.summary.detection === 'usage' && <LibraryNameRow label={props.libraryLabel} />}
+        {props.summary.detection === 'usage' && !catalog && <LibraryNameRow label={props.libraryLabel} />}
         {props.summary.detection === 'variables' && (
           <CountRow label="Library variable collections" value={counts.libraryCollections} />
         )}
@@ -562,9 +612,39 @@ function CountRow(props: { label: string; value: number }) {
   );
 }
 
-function Inspection(props: { state: InspectionState; onContinue: () => void }) {
+const DS_STYLE_TYPE_LABEL: Record<string, string> = {
+  FILL: 'DS color style',
+  TEXT: 'DS text style',
+  EFFECT: 'DS effect style',
+  GRID: 'DS grid style'
+};
+
+function Inspection(props: {
+  state: InspectionState;
+  dsCatalog: DsCatalog | null;
+  onContinue: () => void;
+}) {
   const [tab, setTab] = useState<'tokens' | 'components'>('tokens');
   const { state } = props;
+
+  // FR-12: merge the REST catalog (every published style/component) with
+  // the Plugin-API rows.
+  const catalogTokens: TokenRow[] = useMemo(
+    () =>
+      (props.dsCatalog?.styles ?? []).map((style) => ({
+        name: style.name,
+        type: DS_STYLE_TYPE_LABEL[style.styleType] ?? 'DS style',
+        value: style.key.slice(0, 8)
+      })),
+    [props.dsCatalog]
+  );
+  const catalogComponents: ComponentRow[] = useMemo(
+    () =>
+      [...(props.dsCatalog?.componentSets ?? []), ...(props.dsCatalog?.components ?? [])].map(
+        (component) => ({ name: component.name, key: component.key, variants: null })
+      ),
+    [props.dsCatalog]
+  );
 
   if (state.phase === 'loading' || state.phase === 'idle') {
     return (
@@ -588,10 +668,18 @@ function Inspection(props: { state: InspectionState; onContinue: () => void }) {
     );
   }
 
+  const tokens = [...catalogTokens, ...state.tokens];
+  const components = [...catalogComponents, ...state.components];
+
   return (
     <div>
       <p className="eyebrow">Step 2 of 4</p>
       <p className="h">Verify the read</p>
+      {props.dsCatalog && (
+        <p className="muted">
+          Includes the full published catalog of “{props.dsCatalog.fileName}” (via Figma API).
+        </p>
+      )}
       <div className="tabs mt12" role="tablist">
         <button
           role="tab"
@@ -599,7 +687,7 @@ function Inspection(props: { state: InspectionState; onContinue: () => void }) {
           className={tab === 'tokens' ? 'tab on' : 'tab'}
           onClick={() => setTab('tokens')}
         >
-          Tokens · {state.tokens.length}
+          Tokens · {tokens.length}
         </button>
         <button
           role="tab"
@@ -607,16 +695,16 @@ function Inspection(props: { state: InspectionState; onContinue: () => void }) {
           className={tab === 'components' ? 'tab on' : 'tab'}
           onClick={() => setTab('components')}
         >
-          Components · {state.components.length}
+          Components · {components.length}
         </button>
       </div>
 
       {tab === 'tokens' ? (
-        state.tokens.length === 0 ? (
+        tokens.length === 0 ? (
           <p className="alert alert-bad">No tokens found in the enabled library or local styles.</p>
         ) : (
           <ul className="card list scroll" aria-label="Design tokens">
-            {state.tokens.map((token, index) => (
+            {tokens.map((token, index) => (
               <li className="tok" key={`${token.name}-${index}`}>
                 <span
                   className={token.color ? 'swatch' : 'swatch swatch-empty'}
@@ -632,12 +720,12 @@ function Inspection(props: { state: InspectionState; onContinue: () => void }) {
             ))}
           </ul>
         )
-      ) : state.components.length === 0 ? (
+      ) : components.length === 0 ? (
         <p className="alert alert-bad">No components found on this page.</p>
       ) : (
         <ul className="card list scroll" aria-label="Components">
-          {state.components.map((component) => (
-            <li className="tok" key={component.key}>
+          {components.map((component, index) => (
+            <li className="tok" key={`${component.key}-${index}`}>
               <span className="tok-name">
                 {component.name}
                 <span className="tok-type">{component.variants ?? 'No variants'}</span>
