@@ -75,4 +75,35 @@ describe('toScannable (main-thread node adaptation)', () => {
 
     expect(result.children).toEqual([]);
   });
+
+  test('descends into instances when asked (WCAG scans the real screen)', () => {
+    const result = toScannable(
+      fig({ type: 'INSTANCE', children: [fig({ id: '2:1' })] }),
+      FIGMA_MIXED,
+      { descendIntoInstances: true }
+    );
+
+    expect(result.children?.[0].id).toBe('2:1');
+  });
+
+  test('maps geometry, typography, and interactivity for WCAG checks', () => {
+    const result = toScannable(
+      fig({
+        type: 'TEXT',
+        width: 120,
+        height: 28,
+        fontSize: 16,
+        fontWeight: 700,
+        reactions: [{ trigger: { type: 'ON_CLICK' } }]
+      }),
+      FIGMA_MIXED
+    );
+
+    expect(result).toMatchObject({ width: 120, height: 28, fontSize: 16, fontWeight: 700 });
+    expect(result.hasReactions).toBe(true);
+
+    const mixed = toScannable(fig({ type: 'TEXT', fontSize: FIGMA_MIXED, fontWeight: FIGMA_MIXED }), FIGMA_MIXED);
+    expect(mixed.fontSize).toBe(MIXED);
+    expect(mixed.fontWeight).toBe(MIXED);
+  });
 });

@@ -65,6 +65,13 @@ export interface ScannableNode {
   boundVariables?: Readonly<Record<string, unknown>>;
   /** True when the node is a frame produced by detaching an instance. */
   detached?: boolean;
+  /* Geometry / typography / interactivity — used by the WCAG scan (FR-06). */
+  width?: number;
+  height?: number;
+  fontSize?: number | typeof MIXED;
+  fontWeight?: number | typeof MIXED;
+  /** True when the node has prototype reactions (interactive). */
+  hasReactions?: boolean;
   children?: ScannableNode[];
 }
 
@@ -75,6 +82,10 @@ export interface Violation {
   /** Human-readable property, e.g. "Fill", "Item spacing". */
   property: string;
   detail?: string;
+  /** The raw value (hex string or px number) — feeds FR-05 recommendations. */
+  value?: string | number;
+  /** FR-05: nearest DS match; null = no reasonable match; absent = n/a. */
+  recommendation?: string | null;
 }
 
 /** FR-04 output: score = bound / total design-decision points. */

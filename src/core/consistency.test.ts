@@ -180,6 +180,21 @@ describe('scanConsistency (FR-04 / AGU-8)', () => {
     });
   });
 
+  describe('violation values (feed FR-05 recommendations)', () => {
+    test('raw solid fill carries its hex value', () => {
+      const result = scanConsistency(node({ fills: [RED], fillStyleId: '' }));
+      expect(result.violations[0].value).toBe('#FF0000');
+    });
+
+    test('raw radius and spacing carry their numeric values', () => {
+      const radius = scanConsistency(node({ cornerRadius: 8 }));
+      expect(radius.violations[0].value).toBe(8);
+
+      const spacing = scanConsistency(frame([], { layoutMode: 'VERTICAL', itemSpacing: 12 }));
+      expect(spacing.violations[0].value).toBe(12);
+    });
+  });
+
   describe('score', () => {
     test('score is bound / total, rounded to a whole percent', () => {
       const result = scanConsistency(

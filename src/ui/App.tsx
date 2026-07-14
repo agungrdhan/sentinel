@@ -3,6 +3,7 @@ import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
+import type { WcagResult } from '../core/wcag';
 import type {
   PluginToUi,
   ScreenItem,
@@ -42,6 +43,8 @@ type ScanState =
   | { phase: 'error'; message: string }
   | { phase: 'done'; frameName: string; result: ConsistencyResult };
 
+type WcagState = { phase: 'pending' } | { phase: 'done'; result: WcagResult };
+
 type HeuristicState =
   | { phase: 'idle' }
   | { phase: 'skipped'; reason: 'not-configured' | 'declined' }
@@ -64,6 +67,7 @@ export function App() {
   const [inspection, setInspection] = useState<InspectionState>({ phase: 'idle' });
   const [screens, setScreens] = useState<ScreensState>({ phase: 'idle' });
   const [scan, setScan] = useState<ScanState>({ phase: 'idle' });
+  const [wcag, setWcag] = useState<WcagState>({ phase: 'pending' });
   const [heuristic, setHeuristic] = useState<HeuristicState>({ phase: 'idle' });
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
@@ -107,6 +111,7 @@ export function App() {
           break;
         case 'scan:running':
           setScan({ phase: 'running', frameName: message.frameName });
+          setWcag({ phase: 'pending' });
           setHeuristic({ phase: 'idle' });
           break;
         case 'scan:result':
@@ -114,6 +119,9 @@ export function App() {
           break;
         case 'scan:error':
           setScan({ phase: 'blocked', message: message.message });
+          break;
+        case 'wcag:result':
+          setWcag({ phase: 'done', result: message.result });
           break;
         case 'settings:state':
           setSettings(message.settings);
@@ -191,6 +199,7 @@ export function App() {
             screens={screens}
             scan={scan}
             setScan={setScan}
+            wcag={wcag}
             heuristic={heuristic}
             selection={selection}
             openSettings={() => setShowSettings(true)}
@@ -209,11 +218,13 @@ function Router(props: {
   screens: ScreensState;
   scan: ScanState;
   setScan: (state: ScanState) => void;
+  wcag: WcagState;
   heuristic: HeuristicState;
   selection: SelectionInfo;
   openSettings: () => void;
 }) {
-  const { step, setStep, ingestion, inspection, screens, scan, setScan, heuristic, selection } = props;
+  const { step, setStep, ingestion, inspection, screens, scan, setScan, wcag, heuristic, selection } =
+    props;
 
   if (ingestion.phase === 'loading') {
     return (
@@ -245,7 +256,7 @@ function Router(props: {
     return (
       <div role="status" aria-live="polite">
         <p className="eyebrow">Evaluating “{scan.frameName}”</p>
-        <p className="h">Running checks…</p>
+        <p className="h">Running three checks…</p>
         <div className="card mt12">
           <div className="prog">
             <span className="ico ico-run" aria-hidden="true">
@@ -259,6 +270,15 @@ function Router(props: {
           <div className="prog">
             <span className="ico ico-wait" aria-hidden="true">
               2
+            </span>
+            <div>
+              <b>Accessibility</b>
+              <div className="muted">Contrast, target size, text size</div>
+            </div>
+          </div>
+          <div className="prog">
+            <span className="ico ico-wait" aria-hidden="true">
+              3
             </span>
             <div>
               <b>Heuristics (AI)</b>
@@ -275,6 +295,7 @@ function Router(props: {
       <Report
         frameName={scan.frameName}
         result={scan.result}
+        wcag={wcag}
         heuristic={heuristic}
         openSettings={props.openSettings}
         onBack={() => {
@@ -602,11 +623,12 @@ const SEVERITY_LABEL: Record<number, string> = {
 function Report(props: {
   frameName: string;
   result: ConsistencyResult;
+  wcag: WcagState;
   heuristic: HeuristicState;
   openSettings: () => void;
   onBack: () => void;
 }) {
-  const { result, heuristic } = props;
+  const { result, wcag, heuristic } = props;
   const band = scoreBand(result.score);
 
   return (
@@ -622,34 +644,109 @@ function Report(props: {
           <div className="l">Consistency</div>
         </div>
         <div className="tile" role="status">
-          {heuristic.phase === 'done' ? (
-            <div className={`n ${scoreBand(heuristic.evaluation.uhs)}`}>{heuristic.evaluation.uhs}</div>
+          {wcag.phase === 'done' ? (
+            <div className={`n ${scoreBand(wcag.result.score)}`}>{wcag.result.score}%</div>
           ) : (
             <div className="n muted-n">—</div>
           )}
-          <div className="l">Heuristics UHS</div>
+          <div className="l">Access.</div>
+        </div>
+        <div className="tile" role="status">
+          {heuristic.phase === 'done' ? (
+            <div className={`n ${scoreBand(heuristic.evaluation.uhs)}`}>{heuristic.evaluation.uhs}</div>
+          ) : heuristic.phase === 'skipped' ? (
+            <div className="n muted-n small-n">Skipped</div>
+          ) : (
+            <div className="n muted-n">—</div>
+          )}
+          <div className="l">Heuristics</div>
         </div>
       </div>
 
-      <p className="eyebrow">Consistency · {result.violations.length} issues</p>
-      {result.violations.length === 0 ? (
-        <p className="alert alert-ok">✓ Every design decision is bound to a token or style.</p>
-      ) : (
-        <ul className="issues scroll-tall">
-          {result.violations.map((violation, index) => (
-            <li className="issue" key={`${violation.nodeId}-${violation.property}-${index}`}>
-              <div className="t">
-                {violation.nodeName}
-                <span className="chip chip-bad">{violation.property}</span>
-              </div>
-              {violation.detail && <div className="d">{violation.detail}</div>}
-            </li>
-          ))}
-        </ul>
-      )}
+      <details className="section" open={result.violations.length > 0}>
+        <summary>
+          Consistency <span className="count">{result.violations.length} issues</span>
+        </summary>
+        {result.violations.length === 0 ? (
+          <p className="alert alert-ok">✓ Every design decision is bound to a token or style.</p>
+        ) : (
+          <ul className="issues scroll-tall">
+            {result.violations.map((violation, index) => (
+              <li className="issue" key={`${violation.nodeId}-${violation.property}-${index}`}>
+                <div className="t">
+                  {violation.nodeName}
+                  <span className="chip chip-bad">{violation.property}</span>
+                </div>
+                {violation.detail && <div className="d">{violation.detail}</div>}
+                {violation.recommendation !== undefined && (
+                  <div className="rec">
+                    {violation.recommendation !== null
+                      ? `→ ${violation.recommendation}`
+                      : 'No close match in your design system.'}
+                  </div>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </details>
 
-      <p className="eyebrow mt16">Heuristics (AI)</p>
-      <HeuristicSection heuristic={heuristic} openSettings={props.openSettings} />
+      <details className="section" open={wcag.phase === 'done' && wcag.result.issues.length > 0}>
+        <summary>
+          Accessibility{' '}
+          <span className="count">
+            {wcag.phase === 'done' ? `${wcag.result.issues.length} issues` : 'running…'}
+          </span>
+        </summary>
+        {wcag.phase !== 'done' ? (
+          <p className="muted">Checking contrast, target sizes, and text sizes…</p>
+        ) : (
+          <>
+            {wcag.result.issues.length === 0 ? (
+              <p className="alert alert-ok">
+                ✓ {wcag.result.passedChecks} checks passed — no issues found.
+              </p>
+            ) : (
+              <ul className="issues scroll-tall">
+                {wcag.result.issues.map((issue, index) => (
+                  <li className="issue" key={`${issue.nodeId}-${issue.check}-${index}`}>
+                    <div className="t">
+                      {issue.nodeName}
+                      <span className="chip chip-warn">WCAG</span>
+                    </div>
+                    {issue.measured && (
+                      <div className="d">
+                        Measured {issue.measured} — needs ≥ {issue.required}.
+                      </div>
+                    )}
+                    <div className="rec">→ {issue.fix}</div>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="muted mt8">
+              This score covers the design-checkable subset of WCAG 2.2 AA — not runtime behaviors
+              like focus order or screen-reader semantics.
+            </p>
+          </>
+        )}
+      </details>
+
+      <details className="section" open>
+        <summary>
+          Heuristics (AI){' '}
+          <span className="count">
+            {heuristic.phase === 'done'
+              ? `UHS ${heuristic.evaluation.uhs}`
+              : heuristic.phase === 'skipped'
+                ? 'skipped'
+                : heuristic.phase === 'error'
+                  ? 'error'
+                  : '…'}
+          </span>
+        </summary>
+        <HeuristicSection heuristic={heuristic} openSettings={props.openSettings} />
+      </details>
 
       <button className="btn btn-secondary mt16" onClick={props.onBack}>
         ← Scan another frame
