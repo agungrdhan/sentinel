@@ -159,7 +159,7 @@ function setLibraryLabel(raw: string): void {
   post({ type: 'library-label', label });
 }
 
-async function runIngestion(): Promise<void> {
+async function runIngestion(forceCatalogRefresh = false): Promise<void> {
   post({ type: 'ingestion:loading' });
   postLibraryLabel();
   const startedAt = Date.now();
@@ -191,7 +191,7 @@ async function runIngestion(): Promise<void> {
     post({ type: 'ingestion:error', message: errorMessage(error, 'Could not read the design system.') });
   }
   // FR-12: the REST catalog follows separately so the 5s counts budget holds.
-  void refreshDsCatalog();
+  void refreshDsCatalog(forceCatalogRefresh);
 }
 
 interface LibraryVariableValue {
@@ -500,12 +500,14 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
  * Read (or reuse) the DS catalog. Failures degrade to the Plugin-API
  * signals with a notice — never a hard ingestion failure (AGU-23 AC).
  */
-async function refreshDsCatalog(): Promise<void> {
+async function refreshDsCatalog(force = false): Promise<void> {
   const source = await loadDsSource();
   if (!source) return;
 
   const cached = (await figma.clientStorage.getAsync(DS_CATALOG_KEY)) as DsCatalog | undefined;
-  if (cached && cached.fileKey === source.fileKey && isCatalogFresh(cached.fetchedAt, Date.now())) {
+  // A user-initiated re-check (AGU-32) must bypass the cache — "re-check"
+  // that serves 15-minute-old data would be the staleness bug again.
+  if (!force && cached && cached.fileKey === source.fileKey && isCatalogFresh(cached.fetchedAt, Date.now())) {
     post({ type: 'ds-catalog:result', catalog: cached, fromCache: true });
     return;
   }
@@ -755,7 +757,8 @@ async function runEvaluation(): Promise<void> {
 figma.ui.onmessage = (message: UiToPlugin) => {
   switch (message.type) {
     case 'ingestion:retry':
-      void runIngestion();
+      // User-initiated: re-read everything, including the REST catalog.
+      void runIngestion(true);
       break;
     case 'library-label:set':
       setLibraryLabel(message.label);

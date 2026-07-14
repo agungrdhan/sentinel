@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { DsCatalog } from '../core/figmarest';
-import { EyeIcon, EyeOffIcon, LoaderCircleIcon, SettingsIcon } from './icons';
+import { EyeIcon, EyeOffIcon, LoaderCircleIcon, RefreshCwIcon, SettingsIcon } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
@@ -463,7 +463,7 @@ function DesignSystem(props: {
         {catalog
           ? 'Read directly from your design system file via the Figma API.'
           : props.summary.detection === 'usage'
-            ? `Detected via library styles/components used in this file (${(props.elapsedMs / 1000).toFixed(1)}s).`
+            ? `Library assets are in use in this file (checked in ${(props.elapsedMs / 1000).toFixed(1)}s). This reflects what's placed on the page — removing a library in Manage libraries doesn't remove assets already placed here.`
             : `Read from your enabled library in ${(props.elapsedMs / 1000).toFixed(1)}s.`}
       </p>
 
@@ -523,6 +523,17 @@ function DesignSystem(props: {
       <button className="btn btn-primary mt16" onClick={props.onContinue}>
         Continue →
       </button>
+      <button
+        className="btn btn-ghost mt8"
+        onClick={() => send({ type: 'ingestion:retry' })}
+      >
+        <RefreshCwIcon />
+        Re-check design system
+      </button>
+      <p className="muted mt8 center-text">
+        Changed libraries or the page? Re-check re-reads everything, including a configured
+        Figma API source.
+      </p>
     </div>
   );
 }
@@ -543,7 +554,7 @@ function LibraryNameRow(props: { label: string | null }) {
           <span className="tok-type">Named by you — Figma doesn’t expose this library’s name</span>
         </dt>
         <dd className="libname-actions">
-          <span className="chip chip-ok">✓ Detected</span>
+          <span className="chip chip-ok">✓ In use</span>
           <button
             className="linklike"
             onClick={() => {
@@ -562,10 +573,11 @@ function LibraryNameRow(props: { label: string | null }) {
     <div className="libname">
       <div className="row">
         <dt>
-          <b>Library in use</b>
+          <b>Library in use on this page</b>
+          <span className="tok-type">Placed assets — not the Manage-libraries toggle</span>
         </dt>
         <dd>
-          <span className="chip chip-ok">✓ Detected</span>
+          <span className="chip chip-ok">✓ In use</span>
         </dd>
       </div>
       <p className="muted mt8">
