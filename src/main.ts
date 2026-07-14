@@ -66,24 +66,80 @@ function localComponents(): (ComponentNode | ComponentSetNode)[] {
     .filter((node) => node.parent?.type !== 'COMPONENT_SET');
 }
 
+/** Caps keep the usage scan inside the 5s ingestion budget (AGU-20). */
+const USAGE_SCAN_NODE_CAP = 800;
+const USAGE_SCAN_STYLE_LOOKUP_CAP = 60;
+const USAGE_SCAN_INSTANCE_CAP = 60;
+
+const STYLE_ID_KEYS = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId'] as const;
+
+/**
+ * AGU-20: the Plugin API cannot enumerate enabled libraries — variable
+ * collections are the only listable signal. Styles/components-only libraries
+ * (no published variables) are detected by what the file actually uses:
+ * bound styles that resolve to remote styles, and instances of remote
+ * components.
+ */
+async function scanRemoteUsage(): Promise<{ styles: number; components: number }> {
+  const nodes = figma.currentPage.findAll(() => true).slice(0, USAGE_SCAN_NODE_CAP);
+
+  const styleIds = new Set<string>();
+  for (const node of nodes) {
+    for (const key of STYLE_ID_KEYS) {
+      const value = (node as unknown as Record<string, unknown>)[key];
+      if (typeof value === 'string' && value) styleIds.add(value);
+      if (styleIds.size >= USAGE_SCAN_STYLE_LOOKUP_CAP) break;
+    }
+    if (styleIds.size >= USAGE_SCAN_STYLE_LOOKUP_CAP) break;
+  }
+
+  let remoteStyles = 0;
+  for (const id of styleIds) {
+    try {
+      const style = await figma.getStyleByIdAsync(id);
+      if (style?.remote) remoteStyles += 1;
+    } catch {
+      // Dangling style id — ignore.
+    }
+  }
+
+  let remoteComponents = 0;
+  const instances = figma.currentPage
+    .findAllWithCriteria({ types: ['INSTANCE'] })
+    .slice(0, USAGE_SCAN_INSTANCE_CAP);
+  for (const instance of instances) {
+    try {
+      const main = await instance.getMainComponentAsync();
+      if (main?.remote) remoteComponents += 1;
+    } catch {
+      // Broken instance — ignore.
+    }
+  }
+
+  return { styles: remoteStyles, components: remoteComponents };
+}
+
 async function runIngestion(): Promise<void> {
   post({ type: 'ingestion:loading' });
   const startedAt = Date.now();
   try {
     const summary = await withTimeout(
       (async () => {
-        const [collections, paintStyles, textStyles, effectStyles] = await Promise.all([
+        const [collections, paintStyles, textStyles, effectStyles, remoteUsage] = await Promise.all([
           figma.teamLibrary.getAvailableLibraryVariableCollectionsAsync(),
           figma.getLocalPaintStylesAsync(),
           figma.getLocalTextStylesAsync(),
-          figma.getLocalEffectStylesAsync()
+          figma.getLocalEffectStylesAsync(),
+          scanRemoteUsage()
         ]);
         return summarizeIngestion({
           libraryCollections: collections.map((c) => ({ name: c.name, libraryName: c.libraryName })),
           localPaintStyles: paintStyles.map((s) => ({ name: s.name })),
           localTextStyles: textStyles.map((s) => ({ name: s.name })),
           localEffectStyles: effectStyles.map((s) => ({ name: s.name })),
-          localComponents: localComponents().map((c) => ({ name: c.name }))
+          localComponents: localComponents().map((c) => ({ name: c.name })),
+          remoteStylesInUse: remoteUsage.styles,
+          remoteComponentsInUse: remoteUsage.components
         });
       })(),
       INGESTION_BUDGET_MS,

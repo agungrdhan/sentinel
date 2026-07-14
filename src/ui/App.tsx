@@ -256,7 +256,16 @@ function Router(props: {
   }
 
   if (ingestion.summary.status === 'no-library') {
-    return <NoLibrary counts={ingestion.summary.counts} rechecked={props.rechecked} />;
+    return (
+      <NoLibrary
+        counts={ingestion.summary.counts}
+        rechecked={props.rechecked}
+        onContinueAnyway={() => {
+          setStep('inspect');
+          send({ type: 'inspection:load' });
+        }}
+      />
+    );
   }
 
   if (scan.phase === 'running') {
@@ -342,7 +351,11 @@ function Router(props: {
   );
 }
 
-function NoLibrary(props: { counts: IngestionSummary['counts']; rechecked: boolean }) {
+function NoLibrary(props: {
+  counts: IngestionSummary['counts'];
+  rechecked: boolean;
+  onContinueAnyway: () => void;
+}) {
   const [checking, setChecking] = useState(false);
   const localAssets =
     props.counts.localPaintStyles +
@@ -353,16 +366,17 @@ function NoLibrary(props: { counts: IngestionSummary['counts']; rechecked: boole
   return (
     <div className="center">
       <p className="eyebrow">Step 1 of 4</p>
-      <p className="h">No design-system library enabled</p>
+      <p className="h">No design-system library detected</p>
       <p className="muted">
-        Sentinel checks your screen against an enabled library. Figma plugins can’t enable a
-        library for you, so turn one on first, then come back.
-        {localAssets > 0 && ` (Found ${localAssets} local styles/components — a library is still needed.)`}
+        Sentinel looks for published variables from an enabled library, or library
+        styles/components already used in this file. A library without published variables is
+        only detectable once its styles or components are placed on this page.
+        {localAssets > 0 && ` (Found ${localAssets} local styles/components — those are covered either way.)`}
       </p>
       {props.rechecked && (
         <p className="alert alert-bad mt12" role="status" aria-live="polite">
-          Re-checked — still no enabled library found. In Figma: Assets → Libraries, toggle your
-          design system on for this file, then re-check.
+          Re-checked — still nothing detected. In Figma: Assets → Libraries, toggle your design
+          system on for this file, or drop one of its components onto this page, then re-check.
         </p>
       )}
       <a className="btn btn-primary mt16" href={ENABLE_LIBRARY_HELP_URL} target="_blank" rel="noreferrer">
@@ -386,6 +400,12 @@ function NoLibrary(props: { counts: IngestionSummary['counts']; rechecked: boole
           'I enabled one — re-check'
         )}
       </button>
+      <button className="btn btn-ghost mt8" onClick={props.onContinueAnyway}>
+        Continue anyway →
+      </button>
+      <p className="muted mt8">
+        The consistency and accessibility checks still work — bound styles count as on-system.
+      </p>
     </div>
   );
 }
@@ -400,7 +420,11 @@ function DesignSystem(props: {
     <div>
       <p className="eyebrow">Step 1 of 4</p>
       <p className="h">Design system detected</p>
-      <p className="muted">Read from your enabled library in {(props.elapsedMs / 1000).toFixed(1)}s.</p>
+      <p className="muted">
+        {props.summary.detection === 'usage'
+          ? `Detected via library styles/components used in this file (${(props.elapsedMs / 1000).toFixed(1)}s). This library publishes no variables, so Figma doesn't expose its name to plugins.`
+          : `Read from your enabled library in ${(props.elapsedMs / 1000).toFixed(1)}s.`}
+      </p>
 
       <dl className="card mt12">
         {props.summary.libraryNames.map((libraryName) => (
@@ -413,7 +437,25 @@ function DesignSystem(props: {
             </dd>
           </div>
         ))}
-        <CountRow label="Library variable collections" value={counts.libraryCollections} />
+        {props.summary.detection === 'usage' && (
+          <div className="row libname">
+            <dt>
+              <b>Library in use</b>
+            </dt>
+            <dd>
+              <span className="chip chip-ok">✓ Detected</span>
+            </dd>
+          </div>
+        )}
+        {props.summary.detection === 'variables' && (
+          <CountRow label="Library variable collections" value={counts.libraryCollections} />
+        )}
+        {counts.remoteStylesInUse > 0 && (
+          <CountRow label="Library styles in use" value={counts.remoteStylesInUse} />
+        )}
+        {counts.remoteComponentsInUse > 0 && (
+          <CountRow label="Library components in use" value={counts.remoteComponentsInUse} />
+        )}
         <CountRow label="Color styles" value={counts.localPaintStyles} />
         <CountRow label="Text styles" value={counts.localTextStyles} />
         <CountRow label="Effect styles" value={counts.localEffectStyles} />

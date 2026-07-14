@@ -12,6 +12,8 @@ const input = (overrides: Partial<IngestionInput> = {}): IngestionInput => ({
   localTextStyles: [],
   localEffectStyles: [],
   localComponents: [],
+  remoteStylesInUse: 0,
+  remoteComponentsInUse: 0,
   ...overrides
 });
 
@@ -32,20 +34,47 @@ describe('summarizeIngestion (FR-01 / AGU-5)', () => {
       localPaintStyles: 5,
       localTextStyles: 3,
       localEffectStyles: 1,
-      localComponents: 7
+      localComponents: 7,
+      remoteStylesInUse: 0,
+      remoteComponentsInUse: 0
     });
   });
 
-  test('status is ready when a library collection is enabled', () => {
+  test('status is ready via variables when a library collection is enabled', () => {
     const summary = summarizeIngestion(input({ libraryCollections: collections('Acme DS') }));
     expect(summary.status).toBe('ready');
+    expect(summary.detection).toBe('variables');
   });
 
-  test('status is no-library when no library collection is enabled', () => {
+  // AGU-20: styles/components-only libraries publish no variable collections
+  // (the only enumerable Plugin API signal) — usage is the second signal.
+  test('status is ready via usage when remote styles are in use without variables', () => {
+    const summary = summarizeIngestion(input({ remoteStylesInUse: 6 }));
+    expect(summary.status).toBe('ready');
+    expect(summary.detection).toBe('usage');
+    expect(summary.counts.remoteStylesInUse).toBe(6);
+  });
+
+  test('status is ready via usage when remote components are in use without variables', () => {
+    const summary = summarizeIngestion(input({ remoteComponentsInUse: 3 }));
+    expect(summary.status).toBe('ready');
+    expect(summary.detection).toBe('usage');
+    expect(summary.counts.remoteComponentsInUse).toBe(3);
+  });
+
+  test('variables detection wins when both signals are present', () => {
+    const summary = summarizeIngestion(
+      input({ libraryCollections: collections('Acme DS'), remoteStylesInUse: 6 })
+    );
+    expect(summary.detection).toBe('variables');
+  });
+
+  test('status is no-library only when neither signal is present', () => {
     const summary = summarizeIngestion(
       input({ localPaintStyles: named(4), localComponents: named(2) })
     );
     expect(summary.status).toBe('no-library');
+    expect(summary.detection).toBe('none');
   });
 
   // AGU-16: the user must be able to verify WHICH design system was read.
