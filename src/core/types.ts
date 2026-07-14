@@ -111,4 +111,6 @@ export interface ConsistencyResult {
   boundDecisions: number;
   nodesScanned: number;
   violations: Violation[];
+  /** P2 FR-13: key-exact DS attributions for bound layers (when a catalog is configured). */
+  attributions?: { nodeId: string; nodeName: string; property: string; assetName: string }[];
 }

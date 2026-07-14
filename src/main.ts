@@ -1,5 +1,13 @@
 /// <reference types="@figma/plugin-typings" />
 import { toScannable, type FigmaLikeNode } from './core/adapter';
+import {
+  applyForeignViolations,
+  attributeComponents,
+  attributeStyles,
+  collectBoundStyleUsages,
+  type InstanceComponentInfo,
+  type StyleInfo
+} from './core/attribution';
 import { scanConsistency } from './core/consistency';
 import {
   buildComponentSetsRequest,
@@ -37,6 +45,7 @@ import {
 } from './core/providers';
 import { recommendAll, type DsIndex } from './core/recommendations';
 import { isEvaluationTarget, listScreens } from './core/selection';
+import type { ConsistencyResult, ScannableNode } from './core/types';
 import { scanWcag } from './core/wcag';
 import type { PluginToUi, ScreenItem, UiToPlugin } from './shared/messages';
 
@@ -238,8 +247,9 @@ async function libraryTokenRows(): Promise<TokenRow[]> {
   }));
 }
 
-/** FR-05: structured DS values for nearest-match recommendations. */
-async function collectDsIndex(): Promise<DsIndex> {
+/** FR-05: structured DS values for nearest-match recommendations.
+ *  P2 FR-13: the REST catalog enriches components/text styles to full scope. */
+async function collectDsIndex(catalog: DsCatalog | null): Promise<DsIndex> {
   const [variables, paintStyles, textStyles] = await Promise.all([
     collectLibraryVariables(),
     figma.getLocalPaintStylesAsync(),
@@ -264,9 +274,23 @@ async function collectDsIndex(): Promise<DsIndex> {
   return {
     colors,
     numbers,
-    components: localComponents().map((c) => ({ name: c.name })),
-    textStyles: textStyles.map((s) => ({ name: s.name }))
+    components: [
+      ...localComponents().map((c) => ({ name: c.name })),
+      ...(catalog ? [...catalog.componentSets, ...catalog.components].map((c) => ({ name: c.name })) : [])
+    ],
+    textStyles: [
+      ...textStyles.map((s) => ({ name: s.name })),
+      ...(catalog ? catalog.styles.filter((s) => s.styleType === 'TEXT').map((s) => ({ name: s.name })) : [])
+    ]
   };
+}
+
+/** Stored catalog for the configured source (freshness not required to scan). */
+async function loadCachedCatalog(): Promise<DsCatalog | null> {
+  const source = await loadDsSource();
+  if (!source) return null;
+  const cached = (await figma.clientStorage.getAsync(DS_CATALOG_KEY)) as DsCatalog | undefined;
+  return cached && cached.fileKey === source.fileKey ? cached : null;
 }
 
 async function runInspection(): Promise<void> {
@@ -618,6 +642,64 @@ async function resumeHeuristics(): Promise<void> {
   await runHeuristics(frame, settings);
 }
 
+/** Caps keep the attribution pass responsive on large screens (FR-13). */
+const ATTRIBUTION_STYLE_CAP = 100;
+const ATTRIBUTION_INSTANCE_CAP = 100;
+
+async function attributeAgainstCatalog(
+  result: ConsistencyResult,
+  scannable: ScannableNode,
+  frame: SceneNode,
+  catalog: DsCatalog
+): Promise<ConsistencyResult> {
+  const styleKeys = new Set(catalog.styles.map((s) => s.key));
+  const componentKeys = new Set([...catalog.components, ...catalog.componentSets].map((c) => c.key));
+
+  // Styles: resolve each unique bound style id once.
+  const usages = collectBoundStyleUsages(scannable);
+  const uniqueIds = [...new Set(usages.map((u) => u.styleId))].slice(0, ATTRIBUTION_STYLE_CAP);
+  const infoById: Record<string, StyleInfo | undefined> = {};
+  for (const id of uniqueIds) {
+    try {
+      const style = await figma.getStyleByIdAsync(id);
+      if (style) infoById[id] = { key: style.key, name: style.name, remote: style.remote };
+    } catch {
+      // Dangling style id — leave unresolved (neither attributed nor flagged).
+    }
+  }
+  const styleResult = attributeStyles(usages, infoById, styleKeys);
+
+  // Components: resolve each instance's main component (variant or set key).
+  const instances =
+    'findAllWithCriteria' in frame
+      ? (frame as FrameNode).findAllWithCriteria({ types: ['INSTANCE'] }).slice(0, ATTRIBUTION_INSTANCE_CAP)
+      : [];
+  const entries: InstanceComponentInfo[] = [];
+  for (const instance of instances) {
+    try {
+      const main = await instance.getMainComponentAsync();
+      if (!main) continue;
+      const set = main.parent?.type === 'COMPONENT_SET' ? main.parent : null;
+      // Catalog membership may be recorded under the variant key or the set key.
+      const key = componentKeys.has(main.key) ? main.key : (set?.key ?? main.key);
+      entries.push({
+        nodeId: instance.id,
+        nodeName: instance.name,
+        key,
+        name: set ? set.name : main.name,
+        remote: main.remote
+      });
+    } catch {
+      // Broken instance — skip.
+    }
+  }
+  const componentResult = attributeComponents(entries, componentKeys);
+
+  const merged = applyForeignViolations(result, [...styleResult.violations, ...componentResult.violations]);
+  merged.attributions = [...styleResult.attributions, ...componentResult.attributions];
+  return merged;
+}
+
 /** FR-08: while an evaluation runs, re-submits are ignored. */
 let evaluationInFlight = false;
 
@@ -633,10 +715,22 @@ async function runEvaluation(): Promise<void> {
   try {
     // Deterministic analyses first — never blocked by the AI path.
     try {
-      const result = scanConsistency(toScannable(frame as unknown as FigmaLikeNode, figma.mixed));
+      const scannable = toScannable(frame as unknown as FigmaLikeNode, figma.mixed);
+      let result = scanConsistency(scannable);
+      const catalog = await loadCachedCatalog();
+
+      // P2 FR-13: key-exact attribution against the REST catalog (best-effort).
+      if (catalog) {
+        try {
+          result = await attributeAgainstCatalog(result, scannable, frame, catalog);
+        } catch {
+          // Attribution is additive; the base scan result stands without it.
+        }
+      }
+
       // FR-05: attach nearest-DS-match recommendations (best-effort).
       try {
-        const dsIndex = await collectDsIndex();
+        const dsIndex = await collectDsIndex(catalog);
         result.violations = recommendAll(result.violations, dsIndex);
       } catch {
         // Recommendations are additive; the scan result stands without them.
