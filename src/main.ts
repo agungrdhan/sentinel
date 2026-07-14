@@ -844,4 +844,7 @@ figma.ui.onmessage = (message: UiToPlugin) => {
 
 figma.on('selectionchange', reportSelection);
 
-void runIngestion().then(reportSelection);
+// AGU-35: no auto-ingestion at launch — the flow starts at the welcome
+// screen and ingestion runs when the user passes the source step
+// ('ingestion:retry', which also bypasses the catalog cache).
+reportSelection();
