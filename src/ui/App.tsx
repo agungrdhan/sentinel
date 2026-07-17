@@ -1266,7 +1266,15 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
         </div>
 
         <section aria-label="Figma access">
-          <p className="h2">Figma personal access token</p>
+          <div className="sec-head">
+            <p className="h2">Figma personal access token</p>
+            {settings?.maskedFigmaToken && (
+              <span className="chip chip-ok" role="status">
+                <CheckIcon size={14} />
+                Saved · {settings.maskedFigmaToken}
+              </span>
+            )}
+          </div>
           <p className="muted">
             Used to read your design system file on the Source step. Stored on this device only.
           </p>
@@ -1331,7 +1339,15 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
         </section>
 
         <section aria-label="AI provider">
-          <p className="h2">AI provider</p>
+          <div className="sec-head">
+            <p className="h2">AI provider</p>
+            {settings?.maskedKey && (
+              <span className="chip chip-ok" role="status">
+                <CheckIcon size={14} />
+                Key saved · {settings.maskedKey}
+              </span>
+            )}
+          </div>
           <p className="muted">
             Used for the heuristic evaluation. Your key is stored on this device only and sent only
             to the selected provider over HTTPS.
