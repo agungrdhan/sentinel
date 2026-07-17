@@ -71,6 +71,10 @@ export interface DsCatalog {
   styles: CatalogStyle[];
   components: CatalogComponent[];
   componentSets: CatalogComponent[];
+  /** AGU-41: real Variables (values resolved), when the REST call succeeded. */
+  variables: CatalogVariable[];
+  /** Non-fatal reason `variables` is empty (e.g. plan-restricted); null when fine. */
+  variablesNotice?: { message: string; hint: string } | null;
 }
 
 const restHeaders = (token: string) => ({ 'X-Figma-Token': token });
@@ -98,6 +102,74 @@ export function buildComponentSetsRequest(fileKey: string, token: string): HttpR
     headers: restHeaders(token)
   };
 }
+
+/**
+ * AGU-41: real Figma Variables, distinct from Styles - Figma restricts this
+ * endpoint to Enterprise-org file owners, so callers must treat its failure
+ * as a soft "unavailable" rather than a broken catalog (see
+ * classifyVariablesRestError).
+ */
+export function buildVariablesRequest(fileKey: string, token: string): HttpRequest {
+  return {
+    url: `https://api.figma.com/v1/files/${encodeURIComponent(fileKey)}/variables/local`,
+    method: 'GET',
+    headers: restHeaders(token)
+  };
+}
+
+export interface CatalogVariable {
+  name: string;
+  resolvedType: string;
+  /** Resolved default-mode value (RGBA object / number / string / boolean);
+      undefined when an alias chain couldn't be resolved. */
+  value: unknown;
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+/** Resolves one level of VARIABLE_ALIAS chains via the collection's default mode. */
+export function parseVariablesCatalog(response: unknown): CatalogVariable[] {
+  const meta = (response as any)?.meta;
+  const rawVariables = meta?.variables;
+  const rawCollections = meta?.variableCollections;
+  if (
+    !rawVariables ||
+    typeof rawVariables !== 'object' ||
+    !rawCollections ||
+    typeof rawCollections !== 'object'
+  ) {
+    return [];
+  }
+
+  const defaultModeByCollection = new Map<string, string>();
+  for (const [id, collection] of Object.entries(rawCollections as Record<string, any>)) {
+    const defaultModeId =
+      typeof collection?.defaultModeId === 'string'
+        ? collection.defaultModeId
+        : (typeof collection?.modes?.[0]?.modeId === 'string' ? collection.modes[0].modeId : null);
+    if (defaultModeId) defaultModeByCollection.set(id, defaultModeId);
+  }
+
+  const variables = rawVariables as Record<string, any>;
+  const MAX_ALIAS_DEPTH = 5;
+  const resolveValue = (id: string, depth: number): unknown => {
+    if (depth > MAX_ALIAS_DEPTH) return undefined;
+    const variable = variables[id];
+    const modeId = defaultModeByCollection.get(variable?.variableCollectionId);
+    const raw = modeId ? variable?.valuesByMode?.[modeId] : undefined;
+    if (raw && typeof raw === 'object' && raw.type === 'VARIABLE_ALIAS') {
+      return typeof raw.id === 'string' ? resolveValue(raw.id, depth + 1) : undefined;
+    }
+    return raw;
+  };
+
+  const result: CatalogVariable[] = [];
+  for (const [id, variable] of Object.entries(variables)) {
+    if (typeof variable?.name !== 'string' || typeof variable?.resolvedType !== 'string') continue;
+    result.push({ name: variable.name, resolvedType: variable.resolvedType, value: resolveValue(id, 0) });
+  }
+  return result;
+}
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export function parseStylesCatalog(response: unknown): CatalogStyle[] {
@@ -169,4 +241,29 @@ export function classifyFigmaRestError(status: number | null): FigmaRestError {
     message: `Figma API error (${status}).`,
     hint: 'This is on Figma’s side - try again shortly.'
   };
+}
+
+export type VariablesRestErrorKind = FigmaRestErrorKind | 'plan-restricted';
+
+export interface VariablesRestError {
+  kind: VariablesRestErrorKind;
+  message: string;
+  hint: string;
+}
+
+/**
+ * AGU-41: the /variables/local endpoint 403s for tokens that work fine
+ * against styles/components, because Figma restricts it to Enterprise-org
+ * files - classifyFigmaRestError's generic "invalid token" message would be
+ * actively misleading here.
+ */
+export function classifyVariablesRestError(status: number | null): VariablesRestError {
+  if (status === 403) {
+    return {
+      kind: 'plan-restricted',
+      message: 'Variable values need an Enterprise plan on this design system file.',
+      hint: 'Showing published styles instead - or enable this library under Assets → Libraries in this file to read variable values locally.'
+    };
+  }
+  return classifyFigmaRestError(status);
 }

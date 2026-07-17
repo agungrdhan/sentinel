@@ -14,13 +14,16 @@ import {
   buildComponentsRequest,
   buildFileNameRequest,
   buildStylesRequest,
+  buildVariablesRequest,
   classifyFigmaRestError,
+  classifyVariablesRestError,
   isCatalogFresh,
   parseComponentsCatalog,
   parseFigmaFileKey,
   parseFileName,
   parseFileThumbnail,
   parseStylesCatalog,
+  parseVariablesCatalog,
   type DsCatalog
 } from './core/figmarest';
 import { normalizeLibraryLabel, summarizeIngestion } from './core/ingestion';
@@ -534,11 +537,14 @@ const DS_CATALOG_KEY = 'sentinel.dsCatalog';
 const CATALOG_TIMEOUT_MS = 15000;
 
 async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
-  const [nameRes, stylesRes, componentsRes, setsRes] = await Promise.all([
+  const [nameRes, stylesRes, componentsRes, setsRes, variablesRes] = await Promise.all([
     doFetch(buildFileNameRequest(source.fileKey, source.token)),
     doFetch(buildStylesRequest(source.fileKey, source.token)),
     doFetch(buildComponentsRequest(source.fileKey, source.token)),
-    doFetch(buildComponentSetsRequest(source.fileKey, source.token))
+    doFetch(buildComponentSetsRequest(source.fileKey, source.token)),
+    // AGU-41: fetched separately - Enterprise-only, so its failure must not
+    // sink the whole catalog the way a styles/components failure would.
+    doFetch(buildVariablesRequest(source.fileKey, source.token))
   ]);
   for (const response of [nameRes, stylesRes, componentsRes, setsRes]) {
     if (response.status === null || response.status < 200 || response.status >= 300) {
@@ -546,6 +552,8 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
       throw new Error(`${error.message} ${error.hint}`);
     }
   }
+  const variablesOk =
+    variablesRes.status !== null && variablesRes.status >= 200 && variablesRes.status < 300;
   return {
     fileKey: source.fileKey,
     fileName: parseFileName(nameRes.json) ?? source.fileName,
@@ -553,7 +561,9 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
     fetchedAt: Date.now(),
     styles: parseStylesCatalog(stylesRes.json),
     components: parseComponentsCatalog(componentsRes.json),
-    componentSets: parseComponentsCatalog(setsRes.json)
+    componentSets: parseComponentsCatalog(setsRes.json),
+    variables: variablesOk ? parseVariablesCatalog(variablesRes.json) : [],
+    variablesNotice: variablesOk ? null : classifyVariablesRestError(variablesRes.status)
   };
 }
 

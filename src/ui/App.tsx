@@ -16,7 +16,7 @@ import {
   SettingsIcon
 } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
-import type { ComponentRow, TokenRow } from '../core/inspection';
+import { formatVariableValue, type ComponentRow, type TokenRow } from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
 import type { WcagResult } from '../core/wcag';
@@ -647,6 +647,14 @@ const DS_STYLE_TYPE_LABEL: Record<string, string> = {
   GRID: 'DS grid style'
 };
 
+/** AGU-41: real Figma Variables, distinct from Styles above. */
+const DS_VARIABLE_TYPE_LABEL: Record<string, string> = {
+  COLOR: 'DS color variable',
+  FLOAT: 'DS number variable',
+  STRING: 'DS string variable',
+  BOOLEAN: 'DS boolean variable'
+};
+
 /** Inspect: "Verify the read" - tokens/components pulled from the catalog + file. */
 function InspectStep(props: {
   state: InspectionState;
@@ -656,6 +664,17 @@ function InspectStep(props: {
   const [tab, setTab] = useState<'tokens' | 'components'>('tokens');
   const { state } = props;
 
+  // AGU-41: real Variables first (what the user actually compares against
+  // Figma's own Variables panel), Styles after.
+  const catalogVariables: TokenRow[] = useMemo(
+    () =>
+      (props.dsCatalog?.variables ?? []).map((variable) => ({
+        name: variable.name,
+        type: DS_VARIABLE_TYPE_LABEL[variable.resolvedType] ?? 'DS variable',
+        ...formatVariableValue(variable.resolvedType, variable.value)
+      })),
+    [props.dsCatalog]
+  );
   const catalogTokens: TokenRow[] = useMemo(
     () =>
       (props.dsCatalog?.styles ?? []).map((style) => ({
@@ -695,7 +714,7 @@ function InspectStep(props: {
     );
   }
 
-  const tokens = [...catalogTokens, ...state.tokens];
+  const tokens = [...catalogVariables, ...catalogTokens, ...state.tokens];
   const components = [...catalogComponents, ...state.components];
 
   return (
@@ -704,6 +723,12 @@ function InspectStep(props: {
         <h1 className="h1">Verify the read</h1>
         <p className="muted">Here below is what your design system contains:</p>
       </div>
+
+      {props.dsCatalog?.variablesNotice && (
+        <p className="alert alert-warn" role="status">
+          {props.dsCatalog.variablesNotice.message} <span className="hint">{props.dsCatalog.variablesNotice.hint}</span>
+        </p>
+      )}
 
       <div className="tabs" role="tablist">
         <button
