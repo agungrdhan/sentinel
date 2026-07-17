@@ -256,7 +256,7 @@ export function App() {
           aria-label="Settings"
           onClick={() => setShowSettings(true)}
         >
-          <SettingsIcon size={16} />
+          <SettingsIcon size={24} />
         </button>
       </header>
       <main className="body">
@@ -344,7 +344,7 @@ function Welcome(props: { onContinue: () => void; onOpenSettings: () => void }) 
     <div className="welcome">
       <p className="wordmark">Preps</p>
       <button className="gear gear-float" aria-label="Settings" onClick={props.onOpenSettings}>
-        <SettingsIcon size={16} />
+        <SettingsIcon size={24} />
       </button>
       <div className="welcome-pitch">
         <p className="welcome-title">Design Compliance Companion</p>
@@ -355,19 +355,19 @@ function Welcome(props: { onContinue: () => void; onOpenSettings: () => void }) 
         <ul className="welcome-checks">
           <li>
             <span className="checkbox" aria-hidden="true">
-              <CheckIcon size={11} />
+              <CheckIcon size={20} />
             </span>
             Design-system consistency scan
           </li>
           <li>
             <span className="checkbox" aria-hidden="true">
-              <CheckIcon size={11} />
+              <CheckIcon size={20} />
             </span>
             WCAG 2.2 accessibility checks
           </li>
           <li>
             <span className="checkbox" aria-hidden="true">
-              <CheckIcon size={11} />
+              <CheckIcon size={20} />
             </span>
             Intelligent usability heuristics evaluation
           </li>
@@ -433,12 +433,12 @@ function SourceStep(props: {
           <span className={connected ? 'chip chip-ok' : 'chip'} role="status">
             {testing ? (
               <>
-                <LoaderCircleIcon className="spin" size={11} />
+                <LoaderCircleIcon className="spin" size={14} />
                 Checking…
               </>
             ) : connected ? (
               <>
-                <CheckIcon size={11} />
+                <CheckIcon size={14} />
                 Connected
               </>
             ) : (
@@ -485,7 +485,7 @@ function SourceStep(props: {
                 inputRef.current?.focus();
               }}
             >
-              <CircleXIcon size={16} />
+              <CircleXIcon size={24} />
             </button>
           ) : (
             <button
@@ -508,7 +508,7 @@ function SourceStep(props: {
                 inputRef.current?.focus();
               }}
             >
-              <ClipboardIcon size={12} />
+              <ClipboardIcon size={16} />
               Paste
             </button>
           )}
@@ -547,7 +547,7 @@ function SourceStep(props: {
           {connected ? (
             <>
               Continue
-              <ArrowRightIcon size={13} />
+              <ArrowRightIcon size={18} />
             </>
           ) : (
             'Connect'
@@ -559,7 +559,7 @@ function SourceStep(props: {
         <section className="catalog" aria-label="Detected design system">
           <div className="catalog-head">
             <span className="catalog-art" aria-hidden="true">
-              <LayoutGridIcon size={16} />
+              <LayoutGridIcon size={28} />
             </span>
             <div>
               <p className="catalog-name">
@@ -570,7 +570,7 @@ function SourceStep(props: {
                   disabled={ingestion.phase === 'loading'}
                   onClick={() => send({ type: 'ingestion:retry' })}
                 >
-                  <RefreshCwIcon size={12} className={ingestion.phase === 'loading' ? 'spin' : undefined} />
+                  <RefreshCwIcon size={18} className={ingestion.phase === 'loading' ? 'spin' : undefined} />
                 </button>
               </p>
               <p className="caption" role="status" aria-live="polite">
@@ -614,7 +614,7 @@ function SourceStep(props: {
           </dl>
           {noneInUse && (
             <p className="alert alert-bad" role="status">
-              <CircleXIcon size={12} />
+              <CircleXIcon size={14} />
               No design system components used in this page
             </p>
           )}
@@ -665,7 +665,7 @@ function InspectStep(props: {
   if (state.phase === 'loading' || state.phase === 'idle') {
     return (
       <div className="center" role="status" aria-live="polite">
-        <LoaderCircleIcon className="spin big" size={22} />
+        <LoaderCircleIcon className="spin big" size={32} />
         <p className="h2">Reading token details…</p>
         <p className="muted">Variable values and component variants.</p>
       </div>
@@ -701,7 +701,7 @@ function InspectStep(props: {
           className={tab === 'tokens' ? 'tab on' : 'tab'}
           onClick={() => setTab('tokens')}
         >
-          <ListChecksIcon size={12} />
+          <ListChecksIcon size={16} />
           Tokens · {tokens.length}
         </button>
         <button
@@ -710,7 +710,7 @@ function InspectStep(props: {
           className={tab === 'components' ? 'tab on' : 'tab'}
           onClick={() => setTab('components')}
         >
-          <LayoutGridIcon size={12} />
+          <LayoutGridIcon size={16} />
           Components · {components.length}
         </button>
       </div>
@@ -761,7 +761,7 @@ function InspectStep(props: {
       <div className="actions">
         <button className="btn btn-primary" onClick={props.onContinue}>
           Continue
-          <ArrowRightIcon size={13} />
+          <ArrowRightIcon size={18} />
         </button>
       </div>
     </div>
@@ -797,7 +797,7 @@ function SelectStep(props: {
           className={tab === 'recognized' ? 'tab on' : 'tab'}
           onClick={() => setTab('recognized')}
         >
-          <CheckIcon size={12} />
+          <CheckIcon size={16} />
           Recognized{done ? ` · ${parts.recognized.length}` : ''}
         </button>
         <button
@@ -806,7 +806,7 @@ function SelectStep(props: {
           className={tab === 'disengaged' ? 'tab on' : 'tab'}
           onClick={() => setTab('disengaged')}
         >
-          <CircleXIcon size={12} />
+          <CircleXIcon size={16} />
           Disengaged{done ? ` · ${parts.disengaged.length}` : ''}
         </button>
       </div>
@@ -821,7 +821,7 @@ function SelectStep(props: {
 
       {parts.phase === 'running' && (
         <div className="center grow" role="status" aria-live="polite">
-          <LoaderCircleIcon className="spin" size={16} />
+          <LoaderCircleIcon className="spin" size={24} />
           <p className="muted">Scanning layers</p>
         </div>
       )}
@@ -860,7 +860,7 @@ function SelectStep(props: {
       <div className="actions">
         <button className="btn btn-primary" disabled={!done} onClick={props.onContinue}>
           Continue to evaluate
-          <ArrowRightIcon size={13} />
+          <ArrowRightIcon size={18} />
         </button>
       </div>
     </div>
@@ -940,7 +940,7 @@ function EvaluateStep(props: {
       <div className="center grow" role="alert">
         <p className="alert alert-bad">{scan.message}</p>
         <button className="btn btn-secondary" onClick={props.onSelectNew}>
-          <ArrowLeftIcon size={13} />
+          <ArrowLeftIcon size={18} />
           Select a screen
         </button>
       </div>
@@ -964,7 +964,7 @@ function EvaluateStep(props: {
         <div className="prog-list" role="status" aria-live="polite">
           <div className="prog-card">
             <span className={scan.phase === 'done' ? 'prog-ico done' : 'prog-ico run'} aria-hidden="true">
-              {scan.phase === 'done' ? <CheckIcon size={12} /> : <LoaderCircleIcon className="spin" size={12} />}
+              {scan.phase === 'done' ? <CheckIcon size={16} /> : <LoaderCircleIcon className="spin" size={16} />}
             </span>
             <div className="prog-copy">
               <b>Consistency</b>
@@ -981,11 +981,11 @@ function EvaluateStep(props: {
           <div className="prog-card">
             <span className={wcag.phase === 'done' ? 'prog-ico done' : scan.phase === 'done' ? 'prog-ico run' : 'prog-ico wait'} aria-hidden="true">
               {wcag.phase === 'done' ? (
-                <CheckIcon size={12} />
+                <CheckIcon size={16} />
               ) : scan.phase === 'done' ? (
-                <LoaderCircleIcon className="spin" size={12} />
+                <LoaderCircleIcon className="spin" size={16} />
               ) : (
-                <ActivityIcon size={12} />
+                <ActivityIcon size={16} />
               )}
             </span>
             <div className="prog-copy">
@@ -1014,7 +1014,7 @@ function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => v
       return (
         <div className="prog-card tall">
           <span className="prog-ico wait" aria-hidden="true">
-            <ActivityIcon size={12} />
+            <ActivityIcon size={16} />
           </span>
           <div className="prog-copy">
             <b>Usability Heuristic</b>
@@ -1043,7 +1043,7 @@ function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => v
       return (
         <div className="prog-card tall" role="alert">
           <span className="prog-ico bad" aria-hidden="true">
-            <CircleXIcon size={12} />
+            <CircleXIcon size={16} />
           </span>
           <div className="prog-copy">
             <b>Usability Heuristic</b>
@@ -1062,7 +1062,7 @@ function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => v
       return (
         <div className="prog-card">
           <span className="prog-ico wait" aria-hidden="true">
-            <ActivityIcon size={12} />
+            <ActivityIcon size={16} />
           </span>
           <div className="prog-copy">
             <b>Usability Heuristic</b>
@@ -1085,7 +1085,7 @@ function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => v
       return (
         <div className="prog-card">
           <span className="prog-ico run" aria-hidden="true">
-            <LoaderCircleIcon className="spin" size={12} />
+            <LoaderCircleIcon className="spin" size={16} />
           </span>
           <div className="prog-copy">
             <b>Usability Heuristic</b>
@@ -1097,7 +1097,7 @@ function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => v
       return (
         <div className="prog-card">
           <span className="prog-ico done" aria-hidden="true">
-            <CheckIcon size={12} />
+            <CheckIcon size={16} />
           </span>
           <div className="prog-copy">
             <b>Usability Heuristic</b>
@@ -1112,7 +1112,7 @@ function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => v
       return (
         <div className="prog-card">
           <span className="prog-ico wait" aria-hidden="true">
-            <ActivityIcon size={12} />
+            <ActivityIcon size={16} />
           </span>
           <div className="prog-copy">
             <b>Usability Heuristic</b>
@@ -1228,7 +1228,7 @@ function EvaluateReport(props: {
 
       <div className="actions">
         <button className="btn btn-primary" onClick={props.onSelectNew}>
-          <ArrowLeftIcon size={13} />
+          <ArrowLeftIcon size={18} />
           Select new screen
         </button>
       </div>
@@ -1256,7 +1256,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
     <div className="app settings">
       <header className="chrome chrome-plain">
         <button className="linklike back" onClick={props.onBack}>
-          <ArrowLeftIcon size={13} />
+          <ArrowLeftIcon size={18} />
           Back
         </button>
       </header>
@@ -1290,7 +1290,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
                 aria-pressed={revealPat}
                 onClick={() => setRevealPat((r) => !r)}
               >
-                {revealPat ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+                {revealPat ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
               </button>
             </div>
             <p className="caption">
@@ -1324,7 +1324,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
           </div>
           {patSaved && settings?.maskedFigmaToken && (
             <p className="alert alert-ok" role="status" aria-live="polite">
-              <CheckIcon size={12} />
+              <CheckIcon size={14} />
               Token saved - connect your file on the Source step.
             </p>
           )}
@@ -1368,7 +1368,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
                 aria-pressed={reveal}
                 onClick={() => setReveal((r) => !r)}
               >
-                {reveal ? <EyeOffIcon size={14} /> : <EyeIcon size={14} />}
+                {reveal ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
               </button>
             </div>
             {settings?.maskedKey && <p className="caption">Saved key: {settings.maskedKey}</p>}
@@ -1381,7 +1381,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
             >
               {test.phase === 'testing' ? (
                 <>
-                  <LoaderCircleIcon className="spin" size={12} />
+                  <LoaderCircleIcon className="spin" size={14} />
                   Testing…
                 </>
               ) : (
@@ -1396,7 +1396,7 @@ function Settings(props: { settings: SettingsState | null; test: TestState; onBa
           </div>
           {test.phase === 'done' && (
             <p className={test.ok ? 'alert alert-ok' : 'alert alert-bad'} role="status">
-              {test.ok ? <CheckIcon size={12} /> : <CircleXIcon size={12} />}
+              {test.ok ? <CheckIcon size={14} /> : <CircleXIcon size={14} />}
               {test.message}
               {test.hint && <span className="hint"> {test.hint}</span>}
             </p>

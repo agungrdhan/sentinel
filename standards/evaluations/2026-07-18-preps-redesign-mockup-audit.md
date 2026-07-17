@@ -48,3 +48,7 @@
 ## 4. Gate decision
 
 **PASS (UHS 94 > 85).** Implementation proceeds on AGU-39 carrying three binding constraints: the type floor (RD-01), the inactive-step/alert contrast lift (RD-02), and full interaction states + built-UI re-audit (RD-03). Mock sample data (Runway, 78%, 1192 issues) must never be hardcoded.
+
+## 5. Addendum (2026-07-18, built-UI iteration)
+
+During the on-device re-audit the owner clarified the 1250×889 frames are the **intended window size**, not 2x mocks. The window now opens at 1250×889 and the UI uses the mock-native type ramp (41px headings, 16px body, 12px captions), which satisfies the RD-01 floor by construction - RD-01 is closed. RD-02 (inactive-step gray `#7E7E7E`) and RD-03 (interaction states + re-audit) remain in force.

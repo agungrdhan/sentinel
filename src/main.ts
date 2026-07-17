@@ -52,8 +52,9 @@ import type { ConsistencyResult, ScannableNode } from './core/types';
 import { scanWcag } from './core/wcag';
 import type { PartItem, PluginToUi, ScreenItem, UiToPlugin } from './shared/messages';
 
-// AGU-38: landscape layout per the approved 650×450 redesign.
-figma.showUI(__html__, { width: 650, height: 450 });
+// AGU-39: the Preps designs are built at 1250×889 - the window matches the
+// mocks 1:1 (owner decision), so typography renders at its drawn size.
+figma.showUI(__html__, { width: 1250, height: 889 });
 
 const post = (message: PluginToUi) => figma.ui.postMessage(message);
 
