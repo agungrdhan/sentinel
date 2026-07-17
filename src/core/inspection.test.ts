@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
   buildComponentRow,
+  dedupeVariableTokens,
   effectStyleRow,
   formatVariableValue,
   paintStyleRow,
   rgbToHex,
-  textStyleRow
+  textStyleRow,
+  variableTypeLabel
 } from './inspection';
 
 describe('inspection rows (FR-02 / AGU-6)', () => {
@@ -101,6 +103,60 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
         }).value
       ).toBe('2 effects');
       expect(effectStyleRow({ name: 'fx/none', effects: [] }).value).toBe('—');
+    });
+  });
+
+  describe('variableTypeLabel', () => {
+    test('maps known resolved types to their DS label', () => {
+      expect(variableTypeLabel('COLOR')).toBe('DS color variable');
+      expect(variableTypeLabel('FLOAT')).toBe('DS number variable');
+      expect(variableTypeLabel('STRING')).toBe('DS string variable');
+      expect(variableTypeLabel('BOOLEAN')).toBe('DS boolean variable');
+    });
+
+    test('unknown types fall back to a generic label', () => {
+      expect(variableTypeLabel('EXOTIC')).toBe('DS variable');
+    });
+  });
+
+  // AGU-41: the same variable can be readable both via the REST catalog and
+  // an Assets-enabled library at once - collapse those to one row.
+  describe('dedupeVariableTokens', () => {
+    test('keeps only the first row for a repeated variable name', () => {
+      const rows = [
+        { name: 'Gold', type: 'DS color variable', value: '#E9CA75', color: '#E9CA75' },
+        { name: 'Gold', type: 'DS color variable', value: '#E9CA75', color: '#E9CA75' }
+      ];
+      expect(dedupeVariableTokens(rows)).toEqual([
+        { name: 'Gold', type: 'DS color variable', value: '#E9CA75', color: '#E9CA75' }
+      ]);
+    });
+
+    test('prefers a resolved value over a dash when names collide', () => {
+      const rows = [
+        { name: 'Brand/Primary', type: 'DS color variable', value: '—' },
+        { name: 'Brand/Primary', type: 'DS color variable', value: '#E9CA75', color: '#E9CA75' }
+      ];
+      expect(dedupeVariableTokens(rows)).toEqual([
+        { name: 'Brand/Primary', type: 'DS color variable', value: '#E9CA75', color: '#E9CA75' }
+      ]);
+    });
+
+    test('non-variable rows (styles) are never deduped, even sharing a name', () => {
+      const rows = [
+        { name: 'Gold', type: 'Color style', value: '#E9CA75', color: '#E9CA75' },
+        { name: 'Gold', type: 'Color style', value: '#E9CA75', color: '#E9CA75' }
+      ];
+      expect(dedupeVariableTokens(rows)).toEqual(rows);
+    });
+
+    test('preserves the original order of first occurrences', () => {
+      const rows = [
+        { name: 'Teal', type: 'DS color variable', value: '#00BFB3', color: '#00BFB3' },
+        { name: 'Gold', type: 'DS color variable', value: '#E9CA75', color: '#E9CA75' },
+        { name: 'Teal', type: 'DS color variable', value: '#00BFB3', color: '#00BFB3' }
+      ];
+      expect(dedupeVariableTokens(rows).map((r) => r.name)).toEqual(['Teal', 'Gold']);
     });
   });
 

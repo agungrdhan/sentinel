@@ -68,6 +68,49 @@ export function formatVariableValue(
   }
 }
 
+/** AGU-41: pretty label for a variable's resolvedType - shared by the REST
+ *  catalog path and the Plugin-API library path so both read identically,
+ *  which is also what lets dedupeVariableTokens recognize a variable row. */
+const VARIABLE_TYPE_LABEL: Record<string, string> = {
+  COLOR: 'DS color variable',
+  FLOAT: 'DS number variable',
+  STRING: 'DS string variable',
+  BOOLEAN: 'DS boolean variable'
+};
+
+export function variableTypeLabel(resolvedType: string): string {
+  return VARIABLE_TYPE_LABEL[resolvedType] ?? 'DS variable';
+}
+
+const VARIABLE_TYPE_LABELS = new Set(Object.values(VARIABLE_TYPE_LABEL));
+const isVariableRow = (row: TokenRow) => VARIABLE_TYPE_LABELS.has(row.type) || row.type === 'DS variable';
+
+/**
+ * AGU-41: the same variable can be readable both via the REST catalog
+ * (Enterprise-only) and a library the user has enabled locally in this
+ * file's Assets panel - collapse repeats by name, preferring whichever
+ * copy actually resolved to a value. Non-variable rows (styles) pass
+ * through untouched, even if a name happens to collide.
+ */
+export function dedupeVariableTokens(rows: TokenRow[]): TokenRow[] {
+  const indexByName = new Map<string, number>();
+  const result: TokenRow[] = [];
+  for (const row of rows) {
+    if (!isVariableRow(row)) {
+      result.push(row);
+      continue;
+    }
+    const existingIndex = indexByName.get(row.name);
+    if (existingIndex === undefined) {
+      indexByName.set(row.name, result.length);
+      result.push(row);
+    } else if (result[existingIndex].value === '—' && row.value !== '—') {
+      result[existingIndex] = row;
+    }
+  }
+  return result;
+}
+
 interface PaintLike {
   type: string;
   color?: RGBA;

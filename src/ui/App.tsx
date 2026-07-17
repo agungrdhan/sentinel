@@ -16,7 +16,13 @@ import {
   SettingsIcon
 } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
-import { formatVariableValue, type ComponentRow, type TokenRow } from '../core/inspection';
+import {
+  dedupeVariableTokens,
+  formatVariableValue,
+  variableTypeLabel,
+  type ComponentRow,
+  type TokenRow
+} from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
 import type { WcagResult } from '../core/wcag';
@@ -647,14 +653,6 @@ const DS_STYLE_TYPE_LABEL: Record<string, string> = {
   GRID: 'DS grid style'
 };
 
-/** AGU-41: real Figma Variables, distinct from Styles above. */
-const DS_VARIABLE_TYPE_LABEL: Record<string, string> = {
-  COLOR: 'DS color variable',
-  FLOAT: 'DS number variable',
-  STRING: 'DS string variable',
-  BOOLEAN: 'DS boolean variable'
-};
-
 /** Inspect: "Verify the read" - tokens/components pulled from the catalog + file. */
 function InspectStep(props: {
   state: InspectionState;
@@ -670,7 +668,7 @@ function InspectStep(props: {
     () =>
       (props.dsCatalog?.variables ?? []).map((variable) => ({
         name: variable.name,
-        type: DS_VARIABLE_TYPE_LABEL[variable.resolvedType] ?? 'DS variable',
+        type: variableTypeLabel(variable.resolvedType),
         ...formatVariableValue(variable.resolvedType, variable.value)
       })),
     [props.dsCatalog]
@@ -714,7 +712,9 @@ function InspectStep(props: {
     );
   }
 
-  const tokens = [...catalogVariables, ...catalogTokens, ...state.tokens];
+  // AGU-41: REST (Enterprise-plan catalog) and an Assets-enabled library
+  // can both surface the same variable at once - collapse repeats by name.
+  const tokens = dedupeVariableTokens([...catalogVariables, ...catalogTokens, ...state.tokens]);
   const components = [...catalogComponents, ...state.components];
 
   return (

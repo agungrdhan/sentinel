@@ -33,6 +33,7 @@ import {
   formatVariableValue,
   paintStyleRow,
   textStyleRow,
+  variableTypeLabel,
   type ComponentRow,
   type TokenRow
 } from './core/inspection';
@@ -265,7 +266,9 @@ async function libraryTokenRows(): Promise<TokenRow[]> {
   const variables = await collectLibraryVariables();
   return variables.map((variable) => ({
     name: variable.name,
-    type: variable.resolvedType,
+    // AGU-41: the same label the REST catalog path uses, so the UI can
+    // recognize (and dedupe) a variable row regardless of which source read it.
+    type: variableTypeLabel(variable.resolvedType),
     ...formatVariableValue(variable.resolvedType, variable.value)
   }));
 }
