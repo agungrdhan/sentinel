@@ -543,6 +543,13 @@ a:focus-visible {
   border-radius: var(--radius-lg);
   background: var(--color-elevated);
   color: var(--color-text-muted);
+  overflow: hidden;
+}
+
+.catalog-thumb {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .catalog-name {

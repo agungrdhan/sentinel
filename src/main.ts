@@ -19,6 +19,7 @@ import {
   parseComponentsCatalog,
   parseFigmaFileKey,
   parseFileName,
+  parseFileThumbnail,
   parseStylesCatalog,
   type DsCatalog
 } from './core/figmarest';
@@ -548,6 +549,7 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
   return {
     fileKey: source.fileKey,
     fileName: parseFileName(nameRes.json) ?? source.fileName,
+    thumbnailUrl: parseFileThumbnail(nameRes.json),
     fetchedAt: Date.now(),
     styles: parseStylesCatalog(stylesRes.json),
     components: parseComponentsCatalog(componentsRes.json),

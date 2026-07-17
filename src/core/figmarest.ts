@@ -40,6 +40,12 @@ export function parseFileName(response: unknown): string | null {
   return typeof name === 'string' && name.length > 0 ? name : null;
 }
 
+/** AGU-39: the file response's cover thumbnail (https-only, signed S3 URL). */
+export function parseFileThumbnail(response: unknown): string | null {
+  const url = (response as { thumbnailUrl?: unknown } | null)?.thumbnailUrl;
+  return typeof url === 'string' && url.startsWith('https://') ? url : null;
+}
+
 /* ---- P2 FR-12 (AGU-23): full published catalog ---- */
 
 export interface CatalogStyle {
@@ -58,6 +64,9 @@ export interface CatalogComponent {
 export interface DsCatalog {
   fileKey: string;
   fileName: string;
+  /** Cover image of the DS file (signed, expiring URL); optional because
+      catalogs cached before AGU-39 lack it. */
+  thumbnailUrl?: string | null;
   fetchedAt: number;
   styles: CatalogStyle[];
   components: CatalogComponent[];

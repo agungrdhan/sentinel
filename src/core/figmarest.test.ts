@@ -9,6 +9,7 @@ import {
   parseComponentsCatalog,
   parseFigmaFileKey,
   parseFileName,
+  parseFileThumbnail,
   parseStylesCatalog
 } from './figmarest';
 
@@ -59,6 +60,22 @@ describe('Figma REST access (P2 FR-11 / AGU-22)', () => {
       expect(parseFileName({})).toBeNull();
       expect(parseFileName(null)).toBeNull();
       expect(parseFileName({ name: 42 })).toBeNull();
+    });
+  });
+
+  // AGU-39: the connected card shows the DS file's cover thumbnail.
+  describe('parseFileThumbnail', () => {
+    test('extracts an https thumbnail URL from the file response', () => {
+      expect(
+        parseFileThumbnail({ name: 'DS', thumbnailUrl: 'https://s3-alpha.figma.com/thumbnails/abc' })
+      ).toBe('https://s3-alpha.figma.com/thumbnails/abc');
+    });
+
+    test('missing, non-string, or non-https values return null', () => {
+      expect(parseFileThumbnail({})).toBeNull();
+      expect(parseFileThumbnail(null)).toBeNull();
+      expect(parseFileThumbnail({ thumbnailUrl: 42 })).toBeNull();
+      expect(parseFileThumbnail({ thumbnailUrl: 'http://insecure.example/x' })).toBeNull();
     });
   });
 

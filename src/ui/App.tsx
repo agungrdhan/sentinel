@@ -396,6 +396,8 @@ function SourceStep(props: {
   // AGU-40: shown when the Paste button can't read the clipboard (the plugin
   // iframe blocks the async clipboard API) - the action must stay perceivable.
   const [pasteBlocked, setPasteBlocked] = useState(false);
+  // AGU-39: signed S3 thumbnail URLs expire - fall back to the icon chip.
+  const [thumbBroken, setThumbBroken] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const shownUrl =
@@ -559,7 +561,16 @@ function SourceStep(props: {
         <section className="catalog" aria-label="Detected design system">
           <div className="catalog-head">
             <span className="catalog-art" aria-hidden="true">
-              <LayoutGridIcon size={28} />
+              {props.dsCatalog?.thumbnailUrl && !thumbBroken ? (
+                <img
+                  className="catalog-thumb"
+                  src={props.dsCatalog.thumbnailUrl}
+                  alt=""
+                  onError={() => setThumbBroken(true)}
+                />
+              ) : (
+                <LayoutGridIcon size={28} />
+              )}
             </span>
             <div>
               <p className="catalog-name">
