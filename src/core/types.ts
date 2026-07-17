@@ -1,5 +1,5 @@
 /**
- * Shared types for Sentinel core logic (pure — no Figma API imports here,
+ * Shared types for Sentinel core logic (pure - no Figma API imports here,
  * so everything in src/core is unit-testable off the main thread).
  */
 
@@ -17,8 +17,8 @@ export interface IngestionInput {
   localEffectStyles: NamedItem[];
   localComponents: NamedItem[];
   /**
-   * AGU-20: usage signals. The Plugin API can't enumerate enabled libraries —
-   * variable collections are the only listable signal — so styles/components-
+   * AGU-20: usage signals. The Plugin API can't enumerate enabled libraries -
+   * variable collections are the only listable signal - so styles/components-
    * only libraries are detected by remote styles/instances used in the file.
    */
   remoteStylesInUse: number;
@@ -34,7 +34,7 @@ export type LibraryDetection = 'variables' | 'usage' | 'none';
 export interface IngestionSummary {
   status: IngestionStatus;
   detection: LibraryDetection;
-  /** Enabled library names, de-duplicated — shown so users can verify the read (AGU-16). */
+  /** Enabled library names, de-duplicated - shown so users can verify the read (AGU-16). */
   libraryNames: string[];
   counts: {
     libraryCollections: number;
@@ -80,7 +80,7 @@ export interface ScannableNode {
   boundVariables?: Readonly<Record<string, unknown>>;
   /** True when the node is a frame produced by detaching an instance. */
   detached?: boolean;
-  /* Geometry / typography / interactivity — used by the WCAG scan (FR-06). */
+  /* Geometry / typography / interactivity - used by the WCAG scan (FR-06). */
   width?: number;
   height?: number;
   fontSize?: number | typeof MIXED;
@@ -97,7 +97,7 @@ export interface Violation {
   /** Human-readable property, e.g. "Fill", "Item spacing". */
   property: string;
   detail?: string;
-  /** The raw value (hex string or px number) — feeds FR-05 recommendations. */
+  /** The raw value (hex string or px number) - feeds FR-05 recommendations. */
   value?: string | number;
   /** FR-05: nearest DS match; null = no reasonable match; absent = n/a. */
   recommendation?: string | null;

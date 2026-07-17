@@ -1,57 +1,58 @@
 /* ============================================================
-   Sentinel — Design Tokens (source of truth) · DARK THEME
-   All text/surface pairings verified against WCAG 2.2 AA.
-   Base font: Inter. Plugin UI (compact, ~320–400px wide).
+   Preps - Design Tokens (source of truth) · DARK THEME
+   AGU-39 redesign: near-black + neon accent, Instrument Sans +
+   Work Sans. Text/surface pairings verified against WCAG 2.2 AA
+   (see standards/evaluations/2026-07-18-preps-redesign-mockup-audit.md).
+   Plugin window: 650×450 (mocks are 2x at 1250×889).
    ============================================================ */
 
 :root {
   /* ---- Primitive color ---- */
-  --green-900: #0E3917;   /* brand primary (dark green) */
-  --sage-300:  #B3CE8C;   /* brand secondary / accent */
-  --white:     #F0F0F0;   /* primary on-dark text */
-  --black:     #101010;   /* text on accent fills */
+  --accent: #CCFF00;      /* brand accent (neon) - 16.5:1 on bg */
+  --on-accent-black: #070510; /* text on accent fills */
+  --white: #FFFFFF;       /* headings */
+  --text: #F0F0F0;        /* primary text - 18.3:1 on bg */
 
-  /* dark neutrals (green-tinted) */
-  --ink-950: #0A130D;     /* app background */
-  --ink-900: #12211A;     /* card surface */
-  --ink-800: #17291D;     /* elevated surface / hover */
-  --ink-line: #2A3A30;    /* border */
-  --ink-line-strong: #3C5145;
-  --ink-muted: #A7B3A2;   /* muted text (7–8.6:1 on dark) */
+  /* dark neutrals (blue-black tinted per mocks) */
+  --ink-1000: #070510;    /* app background */
+  --ink-900: #12141E;     /* card surface */
+  --ink-800: #181C26;     /* input / elevated surface */
+  --ink-750: #1F2430;     /* hover on elevated */
+  --ink-chip: #161622;    /* icon-button chip */
+  --ink-line: #262B38;    /* border */
+  --ink-line-strong: #39404F;
+  --ink-muted: #ADADAD;   /* muted text - 9.0:1 on bg */
+  /* De-emphasized but still-readable text (inactive steps): 4.9:1 on bg.
+     The mock's #363636 fails AA (1.9:1) - PREPS-RD-02 binding constraint. */
+  --ink-faint: #7E7E7E;
 
   /* status (tuned for dark) */
-  --success-400: #7BC98D; --success-tint: rgba(123,201,141,0.16);
-  --warning-400: #E8B45C; --warning-tint: rgba(232,180,92,0.16);
-  --danger-400:  #F0796B; --danger-tint:  rgba(240,121,107,0.16);
+  --success-400: #7BC98D; --success-tint: rgba(123, 201, 141, 0.14);
+  --warning-400: #E8B45C; --warning-tint: rgba(232, 180, 92, 0.14);
+  --danger-400:  #F0796B; --danger-tint:  rgba(240, 121, 107, 0.14);
 
   /* ---- Semantic: surfaces ---- */
-  --color-bg:        var(--ink-950);
+  --color-bg:        var(--ink-1000);
   --color-surface:   var(--ink-900);
   --color-elevated:  var(--ink-800);
-  --color-brand-surface: var(--green-900); /* headers, primary buttons */
-
-  /* ---- Semantic: text ---- */
-  --color-text:            var(--white);     /* 16.6:1 on bg */
-  --color-text-muted:      var(--ink-muted);  /* 8.6:1 on bg */
-  --color-text-on-primary: var(--white);      /* 11.4:1 on green-900 */
-  --color-text-on-accent:  var(--black);      /* 11.0:1 on sage-300 */
-
-  /* ---- Semantic: brand / accent ---- */
-  --color-primary:   var(--green-900);
-  --color-on-primary: var(--white);
-  --color-accent:    var(--sage-300);
-  --color-on-accent: var(--black);
-  --color-accent-text: var(--sage-300);      /* sage AS text is OK on dark (10.9:1) */
-
-  /* ---- Semantic: borders / focus ---- */
+  --color-hover:     var(--ink-750);
+  --color-chip:      var(--ink-chip);
   --color-border:        var(--ink-line);
   --color-border-strong: var(--ink-line-strong);
-  --color-focus:         var(--sage-300);     /* 2px ring + 2px offset, high-vis on dark */
+
+  /* ---- Semantic: text ---- */
+  --color-heading:   var(--white);
+  --color-text:      var(--text);
+  --color-text-muted: var(--ink-muted);
+  --color-faint:     var(--ink-faint);
+  --color-accent:    var(--accent);
+  --color-on-accent: var(--on-accent-black);
+  --color-focus:     var(--accent);
 
   /* ---- Semantic: buttons ---- */
-  --btn-primary-bg:   var(--sage-300);  --btn-primary-text:   var(--black);   /* accent = main CTA on dark */
-  --btn-secondary-bg: var(--green-900); --btn-secondary-text: var(--white);
-  --btn-ghost-bg:     transparent;      --btn-ghost-text:     var(--sage-300);
+  --btn-primary-bg:   var(--accent);   --btn-primary-text: var(--on-accent-black);
+  --btn-secondary-bg: var(--ink-800);  --btn-secondary-text: var(--text);
+  --btn-ghost-bg:     transparent;     --btn-ghost-text: var(--accent);
 
   /* ---- Semantic: status (light text on dark + tint badges) ---- */
   --color-success: var(--success-400); --color-success-bg: var(--success-tint);
@@ -59,20 +60,34 @@
   --color-danger:  var(--danger-400);  --color-danger-bg:  var(--danger-tint);
   /* Score bands: >=85 -> success, 60–84 -> warning, <60 -> danger */
 
-  /* ---- Typography (Inter) ---- */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  --text-xs: 11px; --text-sm: 12px; --text-base: 13px; --text-md: 14px;
-  --text-lg: 16px; --text-xl: 20px; --text-2xl: 24px; --text-display: 32px;
-  --weight-regular: 400; --weight-medium: 500; --weight-semibold: 600; --weight-bold: 700;
+  /* ---- Typography ----
+     Instrument Sans: headings, step nav, labels, buttons.
+     Work Sans: body, stats, captions.
+     Floor per PREPS-RD-01: body ≥11px, captions ≥10px, headings ≥14px. */
+  --font-display: 'Instrument Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-sans: 'Work Sans', 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --text-hero: 44px;   /* Preps wordmark on Welcome */
+  --text-xl: 21px;     /* screen headings */
+  --text-lg: 14px;     /* card titles */
+  --text-md: 12px;     /* labels, step nav, buttons */
+  --text-base: 11px;   /* body, stats */
+  --text-xs: 10px;     /* captions only */
+
+  --weight-light: 300; --weight-regular: 400; --weight-medium: 500;
+  --weight-semibold: 600; --weight-bold: 700;
   --leading-tight: 1.2; --leading-normal: 1.45; --tracking-caps: 0.04em;
 
   /* ---- Spacing (4px base) ---- */
   --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px;
   --space-5: 20px; --space-6: 24px; --space-8: 32px; --space-10: 40px;
 
-  /* ---- Radius / elevation / sizing ---- */
-  --radius-sm: 6px; --radius-md: 10px; --radius-lg: 14px; --radius-pill: 999px;
-  --shadow-1: 0 1px 2px rgba(0,0,0,0.35);
-  --shadow-2: 0 8px 24px rgba(0,0,0,0.45);
+  /* ---- Radius / elevation / sizing (mock radii at 1x) ---- */
+  --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
+  --radius-pill: 999px;
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --glow-accent: 0 0 8px rgba(204, 255, 0, 0.5), 0 0 2px rgba(204, 255, 0, 0.5),
+    0 0 16px rgba(204, 255, 0, 0.25);
   --tap-min: 44px;   /* WCAG 2.2 minimum touch target */
 }

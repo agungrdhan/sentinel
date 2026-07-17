@@ -45,13 +45,15 @@ import {
   type HttpRequest,
   type ProviderId
 } from './core/providers';
+import { classifyParts, type PartCandidate, type PartRef } from './core/parts';
 import { recommendAll, type DsIndex } from './core/recommendations';
 import { isEvaluationTarget, listScreens } from './core/selection';
 import type { ConsistencyResult, ScannableNode } from './core/types';
 import { scanWcag } from './core/wcag';
-import type { PluginToUi, ScreenItem, UiToPlugin } from './shared/messages';
+import type { PartItem, PluginToUi, ScreenItem, UiToPlugin } from './shared/messages';
 
-figma.showUI(__html__, { width: 380, height: 600 });
+// AGU-38: landscape layout per the approved 650×450 redesign.
+figma.showUI(__html__, { width: 650, height: 450 });
 
 const post = (message: PluginToUi) => figma.ui.postMessage(message);
 
@@ -98,7 +100,7 @@ const USAGE_SCAN_INSTANCE_CAP = 60;
 const STYLE_ID_KEYS = ['fillStyleId', 'strokeStyleId', 'textStyleId', 'effectStyleId'] as const;
 
 /**
- * AGU-20: the Plugin API cannot enumerate enabled libraries — variable
+ * AGU-20: the Plugin API cannot enumerate enabled libraries - variable
  * collections are the only listable signal. Styles/components-only libraries
  * (no published variables) are detected by what the file actually uses:
  * bound styles that resolve to remote styles, and instances of remote
@@ -123,7 +125,7 @@ async function scanRemoteUsage(): Promise<{ styles: number; components: number }
       const style = await figma.getStyleByIdAsync(id);
       if (style?.remote) remoteStyles += 1;
     } catch {
-      // Dangling style id — ignore.
+      // Dangling style id - ignore.
     }
   }
 
@@ -136,7 +138,7 @@ async function scanRemoteUsage(): Promise<{ styles: number; components: number }
       const main = await instance.getMainComponentAsync();
       if (main?.remote) remoteComponents += 1;
     } catch {
-      // Broken instance — ignore.
+      // Broken instance - ignore.
     }
   }
 
@@ -144,7 +146,7 @@ async function scanRemoteUsage(): Promise<{ styles: number; components: number }
 }
 
 /**
- * AGU-21: user-provided library name, stored on figma.root plugin data —
+ * AGU-21: user-provided library name, stored on figma.root plugin data -
  * file-scoped, so it survives reopen and is shared with file collaborators.
  * Needed because Figma exposes no name for variable-less libraries.
  */
@@ -164,7 +166,7 @@ function setLibraryLabel(raw: string): void {
 /**
  * AGU-33: a user-initiated re-check must be perceivable. Ingestion often
  * finishes in ~300ms, making the loading state an imperceptible flash and
- * the click feel ignored — hold the loading state to at least this long.
+ * the click feel ignored - hold the loading state to at least this long.
  */
 const MIN_VISIBLE_RECHECK_MS = 500;
 
@@ -424,13 +426,42 @@ async function loadDsSource(): Promise<StoredDsSource | null> {
   return stored && stored.token && stored.fileKey ? stored : null;
 }
 
+/* ---- AGU-39: the Figma PAT lives in Settings; Source takes only the link.
+   Falls back to a token stored with a pre-rename dsSource so existing
+   users stay connected without re-entering anything. ---- */
+
+const FIGMA_PAT_KEY = 'sentinel.figmaPat';
+
+async function loadFigmaToken(): Promise<string | null> {
+  const stored = (await figma.clientStorage.getAsync(FIGMA_PAT_KEY)) as string | undefined;
+  if (stored) return stored;
+  const dsSource = await loadDsSource();
+  return dsSource?.token ?? null;
+}
+
+async function saveFigmaToken(token: string): Promise<void> {
+  await figma.clientStorage.setAsync(FIGMA_PAT_KEY, token.trim());
+  await postSettingsState();
+}
+
+async function clearFigmaToken(): Promise<void> {
+  await figma.clientStorage.deleteAsync(FIGMA_PAT_KEY);
+  await postSettingsState();
+}
+
 async function postSettingsState(): Promise<void> {
-  const [stored, dsSource] = await Promise.all([loadSettings(), loadDsSource()]);
+  const [stored, dsSource, figmaToken] = await Promise.all([
+    loadSettings(),
+    loadDsSource(),
+    figma.clientStorage.getAsync(FIGMA_PAT_KEY) as Promise<string | undefined>
+  ]);
+  const effectiveToken = figmaToken ?? dsSource?.token ?? null;
   post({
     type: 'settings:state',
     settings: {
       provider: stored?.provider ?? 'anthropic',
       maskedKey: stored ? maskKey(stored.key) : null,
+      maskedFigmaToken: effectiveToken ? maskKey(effectiveToken) : null,
       dsSource: dsSource
         ? {
             fileKey: dsSource.fileKey,
@@ -443,7 +474,7 @@ async function postSettingsState(): Promise<void> {
 }
 
 /** Verify URL + token against the Figma API; persist only when both work. */
-async function testAndSaveDsSource(url: string, token: string): Promise<void> {
+async function testAndSaveDsSource(url: string, providedToken?: string): Promise<void> {
   post({ type: 'ds-source:testing' });
   const fileKey = parseFigmaFileKey(url);
   if (!fileKey) {
@@ -455,6 +486,17 @@ async function testAndSaveDsSource(url: string, token: string): Promise<void> {
     });
     return;
   }
+  // AGU-39: the UI sends only the link; the PAT is saved in Settings.
+  const token = providedToken?.trim() || (await loadFigmaToken());
+  if (!token) {
+    post({
+      type: 'ds-source:test-result',
+      ok: false,
+      message: 'No Figma personal access token saved yet.',
+      hint: 'Open Settings (gear) and save your token first - Figma → Settings → Security → Personal access tokens (file read scope).'
+    });
+    return;
+  }
   const { status, json } = await doFetch(buildFileNameRequest(fileKey, token.trim()));
   if (status !== null && status >= 200 && status < 300) {
     const fileName = parseFileName(json);
@@ -463,13 +505,13 @@ async function testAndSaveDsSource(url: string, token: string): Promise<void> {
         type: 'ds-source:test-result',
         ok: false,
         message: 'The Figma API returned an unexpected response.',
-        hint: 'Try again — if it persists, re-check the file URL.'
+        hint: 'Try again - if it persists, re-check the file URL.'
       });
       return;
     }
     await figma.clientStorage.setAsync(DS_SOURCE_KEY, { fileKey, fileName, token: token.trim() });
     await postSettingsState();
-    post({ type: 'ds-source:test-result', ok: true, message: `Connected — reading “${fileName}”. Source saved.` });
+    post({ type: 'ds-source:test-result', ok: true, message: `Connected - reading “${fileName}”. Source saved.` });
     void refreshDsCatalog();
   } else {
     const error = classifyFigmaRestError(status);
@@ -514,14 +556,14 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
 
 /**
  * Read (or reuse) the DS catalog. Failures degrade to the Plugin-API
- * signals with a notice — never a hard ingestion failure (AGU-23 AC).
+ * signals with a notice - never a hard ingestion failure (AGU-23 AC).
  */
 async function refreshDsCatalog(force = false): Promise<void> {
   const source = await loadDsSource();
   if (!source) return;
 
   const cached = (await figma.clientStorage.getAsync(DS_CATALOG_KEY)) as DsCatalog | undefined;
-  // A user-initiated re-check (AGU-32) must bypass the cache — "re-check"
+  // A user-initiated re-check (AGU-32) must bypass the cache - "re-check"
   // that serves 15-minute-old data would be the staleness bug again.
   if (!force && cached && cached.fileKey === source.fileKey && isCatalogFresh(cached.fetchedAt, Date.now())) {
     post({ type: 'ds-catalog:result', catalog: cached, fromCache: true });
@@ -540,7 +582,7 @@ async function refreshDsCatalog(force = false): Promise<void> {
     post({
       type: 'ds-catalog:error',
       message: errorMessage(error, 'Could not read the design system catalog.'),
-      hint: 'Showing Plugin-API detection instead — check the DS source in Settings.'
+      hint: 'Showing Plugin-API detection instead - check the DS source in Settings.'
     });
   }
 }
@@ -572,7 +614,7 @@ async function testAndSave(provider: ProviderId, key: string): Promise<void> {
     await figma.clientStorage.setAsync(SETTINGS_KEY, { provider, key });
     await postSettingsState();
     const label = PROVIDERS.find((p) => p.id === provider)?.label ?? provider;
-    post({ type: 'settings:test-result', ok: true, message: `Connected — ${label} reachable. Key saved.` });
+    post({ type: 'settings:test-result', ok: true, message: `Connected - ${label} reachable. Key saved.` });
   } else {
     const error = classifyProviderError(status);
     const providerMessage = parseProviderErrorMessage(json);
@@ -636,13 +678,13 @@ async function runHeuristics(frame: SceneNode, settings: StoredSettings): Promis
       post({
         type: 'heuristic:error',
         message: 'The provider returned an unexpected response.',
-        hint: 'Retry — AI output varies between runs.'
+        hint: 'Retry - AI output varies between runs.'
       });
       return;
     }
     const parsed = parseHeuristicResponse(text);
     if (!parsed.ok) {
-      post({ type: 'heuristic:error', message: parsed.error, hint: 'Retry — AI output varies between runs.' });
+      post({ type: 'heuristic:error', message: parsed.error, hint: 'Retry - AI output varies between runs.' });
       return;
     }
     post({ type: 'heuristic:result', evaluation: parsed.evaluation });
@@ -705,7 +747,7 @@ async function attributeAgainstCatalog(
       const style = await figma.getStyleByIdAsync(id);
       if (style) infoById[id] = { key: style.key, name: style.name, remote: style.remote };
     } catch {
-      // Dangling style id — leave unresolved (neither attributed nor flagged).
+      // Dangling style id - leave unresolved (neither attributed nor flagged).
     }
   }
   const styleResult = attributeStyles(usages, infoById, styleKeys);
@@ -731,7 +773,7 @@ async function attributeAgainstCatalog(
         remote: main.remote
       });
     } catch {
-      // Broken instance — skip.
+      // Broken instance - skip.
     }
   }
   const componentResult = attributeComponents(entries, componentKeys);
@@ -754,7 +796,7 @@ async function runEvaluation(): Promise<void> {
   evaluationInFlight = true;
   post({ type: 'scan:running', frameName: frame.name });
   try {
-    // Deterministic analyses first — never blocked by the AI path.
+    // Deterministic analyses first - never blocked by the AI path.
     try {
       const scannable = toScannable(frame as unknown as FigmaLikeNode, figma.mixed);
       let result = scanConsistency(scannable);
@@ -790,6 +832,138 @@ async function runEvaluation(): Promise<void> {
     await startHeuristicsForFrame(frame);
   } finally {
     evaluationInFlight = false;
+  }
+}
+
+/* ---- AGU-39: Recognized/Disengaged classification of a chosen frame ---- */
+
+const PARTS_CAP = 24;
+const PART_THUMBNAIL_CAP = 18;
+const PART_THUMBNAIL_WIDTH_PX = 240;
+
+/** Instances that are top-most within `root` (not nested in another instance). */
+function isTopmostInstance(instance: InstanceNode, root: SceneNode): boolean {
+  let parent = instance.parent;
+  while (parent && parent.id !== root.id) {
+    if (parent.type === 'INSTANCE') return false;
+    parent = parent.parent;
+  }
+  return true;
+}
+
+async function instanceCandidate(
+  instance: InstanceNode,
+  componentKeys: ReadonlySet<string>
+): Promise<PartCandidate | null> {
+  try {
+    const main = await instance.getMainComponentAsync();
+    if (!main) {
+      return {
+        nodeId: instance.id,
+        nodeName: instance.name,
+        isInstance: false,
+        key: null,
+        componentName: null,
+        remote: false
+      };
+    }
+    const set = main.parent?.type === 'COMPONENT_SET' ? main.parent : null;
+    // Catalog membership may be recorded under the variant key or the set key.
+    const key = componentKeys.has(main.key) ? main.key : (set?.key ?? main.key);
+    return {
+      nodeId: instance.id,
+      nodeName: instance.name,
+      isInstance: true,
+      key: key || null,
+      componentName: set ? set.name : main.name,
+      remote: main.remote
+    };
+  } catch {
+    return null; // Broken instance - skip.
+  }
+}
+
+async function runPartsScan(frameId: string): Promise<void> {
+  const node = (await figma.getNodeByIdAsync(frameId)) as SceneNode | null;
+  if (!node || !('children' in node)) {
+    post({ type: 'parts:error', message: 'That frame is no longer on the page - pick another screen.' });
+    return;
+  }
+  post({ type: 'parts:running', frameName: node.name });
+  try {
+    const catalog = await loadCachedCatalog();
+    const componentKeys = catalog
+      ? new Set([...catalog.components, ...catalog.componentSets].map((c) => c.key))
+      : new Set<string>();
+
+    const candidates: PartCandidate[] = [];
+    for (const child of (node as FrameNode).children) {
+      if (candidates.length >= PARTS_CAP) break;
+      if (child.visible === false) continue;
+      if (child.type === 'INSTANCE') {
+        const candidate = await instanceCandidate(child, componentKeys);
+        if (candidate) candidates.push(candidate);
+        continue;
+      }
+      const inner =
+        'findAllWithCriteria' in child
+          ? (child as FrameNode)
+              .findAllWithCriteria({ types: ['INSTANCE'] })
+              .filter((instance) => isTopmostInstance(instance, child))
+          : [];
+      if (inner.length === 0) {
+        // A subtree with no component at all is itself a disengaged part.
+        candidates.push({
+          nodeId: child.id,
+          nodeName: child.name,
+          isInstance: false,
+          key: null,
+          componentName: null,
+          remote: false
+        });
+        continue;
+      }
+      for (const instance of inner) {
+        if (candidates.length >= PARTS_CAP) break;
+        const candidate = await instanceCandidate(instance, componentKeys);
+        if (candidate) candidates.push(candidate);
+      }
+    }
+
+    const { recognized, disengaged } = classifyParts(candidates, componentKeys, catalog !== null);
+
+    let exported = 0;
+    const withThumbnails = async (refs: PartRef[]): Promise<PartItem[]> => {
+      const items: PartItem[] = [];
+      for (const ref of refs) {
+        let thumbnail: Uint8Array | null = null;
+        if (exported < PART_THUMBNAIL_CAP) {
+          try {
+            const part = (await figma.getNodeByIdAsync(ref.nodeId)) as SceneNode | null;
+            if (part && 'exportAsync' in part) {
+              thumbnail = await part.exportAsync({
+                format: 'PNG',
+                constraint: { type: 'WIDTH', value: PART_THUMBNAIL_WIDTH_PX }
+              });
+              exported += 1;
+            }
+          } catch {
+            thumbnail = null;
+          }
+        }
+        items.push({ ...ref, thumbnail });
+      }
+      return items;
+    };
+
+    post({
+      type: 'parts:result',
+      frameId,
+      recognized: await withThumbnails(recognized),
+      disengaged: await withThumbnails(disengaged)
+    });
+  } catch (error) {
+    post({ type: 'parts:error', message: errorMessage(error, 'Scanning the frame’s layers failed.') });
   }
 }
 
@@ -829,6 +1003,15 @@ figma.ui.onmessage = (message: UiToPlugin) => {
     case 'ds-source:clear':
       void clearDsSource();
       break;
+    case 'figma-token:save':
+      void saveFigmaToken(message.token);
+      break;
+    case 'figma-token:clear':
+      void clearFigmaToken();
+      break;
+    case 'parts:scan':
+      void runPartsScan(message.frameId);
+      break;
     case 'heuristic:consent':
       if (message.granted) {
         void figma.clientStorage.setAsync(CONSENT_KEY, true).then(resumeHeuristics);
@@ -844,7 +1027,7 @@ figma.ui.onmessage = (message: UiToPlugin) => {
 
 figma.on('selectionchange', reportSelection);
 
-// AGU-35: no auto-ingestion at launch — the flow starts at the welcome
+// AGU-35: no auto-ingestion at launch - the flow starts at the welcome
 // screen and ingestion runs when the user passes the source step
 // ('ingestion:retry', which also bypasses the catalog cache).
 reportSelection();

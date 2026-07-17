@@ -26,10 +26,10 @@ const MARKERS: Record<string, string> = {
   // H1/H4 carry control-level cues (AGU-17): a static screen can still reveal
   // whether actions get immediate visible feedback (pressed/hover treatments,
   // per-action status) and whether controls afford interaction at all.
-  H1: 'active navigation states, loading indicators, progress bars, status badges; immediate visible feedback for every user action — pressed/hover state treatments, per-action confirmations, and a perceivable response when a click changes nothing on screen',
+  H1: 'active navigation states, loading indicators, progress bars, status badges; immediate visible feedback for every user action - pressed/hover state treatments, per-action confirmations, and a perceivable response when a click changes nothing on screen',
   H2: 'plain-language microcopy, recognizable icons, logical sequence layout',
   H3: 'visible close buttons on modals, Cancel triggers, back buttons, undo/redo',
-  H4: 'consistent primary-action placement, typography hierarchy, uniform components; affordance — interactive elements must look clickable (buttons visually distinct from static chips or labels, consistent interactive styling)',
+  H4: 'consistent primary-action placement, typography hierarchy, uniform components; affordance - interactive elements must look clickable (buttons visually distinct from static chips or labels, consistent interactive styling)',
   H5: 'disabled submit until valid, inline validation, warnings before destructive actions',
   H6: 'visible filters, field placeholders, history chips, contextual tooltips',
   H7: 'shortcuts, bulk actions, favorites, templates, configurable views',
@@ -42,7 +42,7 @@ const MARKERS: Record<string, string> = {
 const SEVERITY_WEIGHTS: Record<number, number> = { 0: 0, 1: 2, 2: 5, 3: 15, 4: 35 };
 
 export function buildHeuristicPrompt(): string {
-  const heuristicList = HEURISTICS.map((h) => `- ${h.id}: ${h.title} — look for: ${MARKERS[h.id]}.`).join(
+  const heuristicList = HEURISTICS.map((h) => `- ${h.id}: ${h.title} - look for: ${MARKERS[h.id]}.`).join(
     '\n'
   );
   return `You are a senior UI/UX auditor performing an automated heuristic evaluation of the attached screen design against Jakob Nielsen's 10 usability heuristics.

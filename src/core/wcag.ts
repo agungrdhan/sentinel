@@ -1,7 +1,7 @@
 import { MIXED, type ScannableNode } from './types';
 
 /**
- * FR-06 (AGU-10): deterministic, design-checkable WCAG 2.2 AA checks —
+ * FR-06 (AGU-10): deterministic, design-checkable WCAG 2.2 AA checks -
  * text contrast (1.4.3), target size (2.5.8, 44px per the PRD mandate),
  * and a minimum text size floor. Static designs can't prove runtime
  * behavior, so the score covers only this subset (the report says so).

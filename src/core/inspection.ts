@@ -1,6 +1,6 @@
 /**
  * FR-02 (AGU-6): turn raw design-system data into display rows so the user
- * can verify the read is correct. Pure formatting — no Figma API imports.
+ * can verify the read is correct. Pure formatting - no Figma API imports.
  */
 
 export interface TokenRow {

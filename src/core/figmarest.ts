@@ -2,7 +2,7 @@ import type { HttpRequest } from './providers';
 
 /**
  * P2 FR-11 (AGU-22): Figma REST access for reading the design system file
- * directly — the Plugin API cannot enumerate enabled libraries, the REST
+ * directly - the Plugin API cannot enumerate enabled libraries, the REST
  * API can read the DS file by key. Pure builders/parsers; the main thread
  * fetches, so the token travels only to api.figma.com over HTTPS.
  */
@@ -158,6 +158,6 @@ export function classifyFigmaRestError(status: number | null): FigmaRestError {
   return {
     kind: 'server',
     message: `Figma API error (${status}).`,
-    hint: 'This is on Figma’s side — try again shortly.'
+    hint: 'This is on Figma’s side - try again shortly.'
   };
 }

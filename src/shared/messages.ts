@@ -1,6 +1,7 @@
 import type { DsCatalog } from '../core/figmarest';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import type { ComponentRow, TokenRow } from '../core/inspection';
+import type { PartRef } from '../core/parts';
 import type { ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
 import type { WcagResult } from '../core/wcag';
@@ -27,11 +28,19 @@ export interface DsSourceState {
   maskedToken: string;
 }
 
-/** FR-10 settings snapshot — secrets never cross to the UI in full. */
+/** AGU-39: one classified part of the selected frame, with its thumbnail. */
+export interface PartItem extends PartRef {
+  /** PNG bytes for the part thumbnail; null when export failed. */
+  thumbnail: Uint8Array | null;
+}
+
+/** FR-10 settings snapshot - secrets never cross to the UI in full. */
 export interface SettingsState {
   provider: ProviderId;
   maskedKey: string | null;
   dsSource: DsSourceState | null;
+  /** AGU-39: Figma PAT lives in Settings; Source only takes the file link. */
+  maskedFigmaToken: string | null;
 }
 
 /** Messages posted from the plugin main thread to the iframe UI. */
@@ -64,7 +73,11 @@ export type PluginToUi =
   | { type: 'heuristic:consent-needed'; providerLabel: string }
   | { type: 'heuristic:running' }
   | { type: 'heuristic:result'; evaluation: HeuristicEvaluation }
-  | { type: 'heuristic:error'; message: string; hint: string };
+  | { type: 'heuristic:error'; message: string; hint: string }
+  /** AGU-39: Recognized/Disengaged classification of the selected frame. */
+  | { type: 'parts:running'; frameName: string }
+  | { type: 'parts:result'; frameId: string; recognized: PartItem[]; disengaged: PartItem[] }
+  | { type: 'parts:error'; message: string };
 
 /** Messages posted from the iframe UI to the plugin main thread. */
 export type UiToPlugin =
@@ -77,7 +90,11 @@ export type UiToPlugin =
   | { type: 'settings:get' }
   | { type: 'settings:save-and-test'; provider: ProviderId; key: string }
   | { type: 'settings:clear' }
-  | { type: 'ds-source:save-and-test'; url: string; token: string }
+  /** AGU-39: token omitted → main thread uses the PAT saved in Settings. */
+  | { type: 'ds-source:save-and-test'; url: string; token?: string }
   | { type: 'ds-source:clear' }
+  | { type: 'figma-token:save'; token: string }
+  | { type: 'figma-token:clear' }
   | { type: 'heuristic:consent'; granted: boolean }
-  | { type: 'heuristic:retry' };
+  | { type: 'heuristic:retry' }
+  | { type: 'parts:scan'; frameId: string };
