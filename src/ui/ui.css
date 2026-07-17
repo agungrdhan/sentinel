@@ -393,6 +393,11 @@ a:focus-visible {
   margin-top: var(--space-2);
 }
 
+.paste-hint {
+  margin-top: 6px;
+  color: var(--color-accent);
+}
+
 /* ---------- chips & alerts ---------- */
 
 .chip {

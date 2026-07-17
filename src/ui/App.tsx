@@ -393,6 +393,9 @@ function SourceStep(props: {
   const dsSource = props.settings?.dsSource ?? null;
   const [url, setUrl] = useState('');
   const [touched, setTouched] = useState(false);
+  // AGU-40: shown when the Paste button can't read the clipboard (the plugin
+  // iframe blocks the async clipboard API) - the action must stay perceivable.
+  const [pasteBlocked, setPasteBlocked] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
   const shownUrl =
@@ -452,7 +455,19 @@ function SourceStep(props: {
             value={shownUrl}
             onChange={(event) => {
               setTouched(true);
+              setPasteBlocked(false);
               setUrl(event.target.value);
+            }}
+            onPaste={(event) => {
+              // AGU-40: ⌘V is the paste path in the sandboxed iframe - fill
+              // the field and test the connection in one gesture (per mock).
+              const pasted = event.clipboardData.getData('text').trim();
+              if (!pasted) return;
+              event.preventDefault();
+              setTouched(true);
+              setPasteBlocked(false);
+              setUrl(pasted);
+              runTest(pasted);
             }}
             onKeyDown={(event) => {
               if (event.key === 'Enter') runTest(shownUrl);
@@ -480,13 +495,16 @@ function SourceStep(props: {
                   const text = await navigator.clipboard.readText();
                   if (text.trim()) {
                     setTouched(true);
+                    setPasteBlocked(false);
                     setUrl(text.trim());
                     runTest(text);
                     return;
                   }
                 } catch {
-                  // Clipboard read is often blocked in the plugin iframe.
+                  // AGU-40: the plugin iframe blocks clipboard reads - fall
+                  // through to the visible ⌘V hint instead of failing silently.
                 }
+                setPasteBlocked(true);
                 inputRef.current?.focus();
               }}
             >
@@ -495,6 +513,12 @@ function SourceStep(props: {
             </button>
           )}
         </div>
+        {pasteBlocked && (
+          <p className="caption paste-hint" role="status" aria-live="polite">
+            Figma blocks plugins from reading the clipboard - the field is focused, just press
+            ⌘V (Ctrl+V on Windows).
+          </p>
+        )}
         {test.phase === 'done' && !test.ok && (
           <p className="alert alert-bad" role="alert">
             {test.message}
