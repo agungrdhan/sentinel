@@ -172,23 +172,57 @@ export function groupByNamePath<T extends { name: string }>(items: T[]): NamePat
   return rows;
 }
 
-interface PaintLike {
+export interface PaintLike {
   type: string;
   color?: RGBA;
+  /** SOLID paint opacity - the Plugin API keeps it separate from color. */
+  opacity?: number;
+  gradientStops?: readonly { color: RGBA; position: number }[];
+}
+
+/** Fixed-direction CSS approximations - plenty for a 22px swatch chip. */
+const GRADIENT_CSS: Record<string, (stops: string) => string> = {
+  GRADIENT_LINEAR: (stops) => `linear-gradient(135deg, ${stops})`,
+  GRADIENT_RADIAL: (stops) => `radial-gradient(circle, ${stops})`,
+  GRADIENT_ANGULAR: (stops) => `conic-gradient(${stops})`,
+  GRADIENT_DIAMOND: (stops) => `radial-gradient(circle, ${stops})`
+};
+
+/**
+ * AGU-50: value + swatch for a style's paints, shared by local paint styles
+ * and enriched catalog fills. Gradients get a real CSS gradient in the
+ * swatch and their stop colors as text; solids follow the AGU-49
+ * "hex | percent" opacity format.
+ */
+export function paintsValue(paints: readonly PaintLike[]): { value: string; color?: string } {
+  if (paints.length === 0) return { value: '—' };
+  if (paints.length > 1) return { value: `${paints.length} fills` };
+  const [paint] = paints;
+  if (paint.type === 'SOLID' && paint.color) {
+    const base = rgbToHex({ r: paint.color.r, g: paint.color.g, b: paint.color.b });
+    if (paint.opacity !== undefined && paint.opacity < 1) {
+      return {
+        value: `${base} | ${Math.round(paint.opacity * 100)}%`,
+        color: rgbToHex({ ...paint.color, a: paint.opacity })
+      };
+    }
+    return { value: base, color: base };
+  }
+  const toCss = GRADIENT_CSS[paint.type];
+  if (toCss && paint.gradientStops && paint.gradientStops.length > 0) {
+    const stops = paint.gradientStops;
+    const css = toCss(stops.map((s) => `${rgbToHex(s.color)} ${Math.round(s.position * 100)}%`).join(', '));
+    const value =
+      stops.length > 3
+        ? `Gradient · ${stops.length} stops`
+        : stops.map((s) => rgbToHex({ r: s.color.r, g: s.color.g, b: s.color.b })).join(' → ');
+    return { value, color: css };
+  }
+  return { value: paint.type.startsWith('GRADIENT') ? 'Gradient' : paint.type };
 }
 
 export function paintStyleRow(style: { name: string; paints: readonly PaintLike[] }): TokenRow {
-  const type = 'Color style';
-  if (style.paints.length === 0) return { name: style.name, type, value: '—' };
-  if (style.paints.length > 1) {
-    return { name: style.name, type, value: `${style.paints.length} fills` };
-  }
-  const [paint] = style.paints;
-  if (paint.type === 'SOLID' && paint.color) {
-    const hex = rgbToHex(paint.color);
-    return { name: style.name, type, value: hex, color: hex };
-  }
-  return { name: style.name, type, value: paint.type.startsWith('GRADIENT') ? 'Gradient' : paint.type };
+  return { name: style.name, type: 'Color style', ...paintsValue(style.paints) };
 }
 
 /** Figma's LineHeight shape: AUTO carries no value. */
@@ -211,8 +245,8 @@ export function formatTypography(fontSize: number, lineHeight: LineHeightLike): 
  * AGU-47: value column for a REST-catalog style row - each type shows what
  * actually helps a designer verify the read. TEXT gets the imported
  * typography (AGU-45), GRID the owner-written style description, EFFECT
- * nothing (a key fragment helps nobody), FILL keeps the short key until a
- * better value exists.
+ * nothing (a key fragment helps nobody), FILL its imported paints (solid
+ * hex or gradient swatch, AGU-50) with the short key as unimported fallback.
  */
 export function catalogStyleValue(style: {
   key: string;
@@ -220,18 +254,22 @@ export function catalogStyleValue(style: {
   fontSize?: number;
   lineHeight?: LineHeightLike;
   description?: string;
-}): string {
+  paints?: readonly PaintLike[];
+}): { value: string; color?: string } {
   switch (style.styleType) {
     case 'TEXT':
-      return style.fontSize !== undefined && style.lineHeight
-        ? formatTypography(style.fontSize, style.lineHeight)
-        : '—';
+      return {
+        value:
+          style.fontSize !== undefined && style.lineHeight
+            ? formatTypography(style.fontSize, style.lineHeight)
+            : '—'
+      };
     case 'GRID':
-      return style.description ?? '—';
+      return { value: style.description ?? '—' };
     case 'EFFECT':
-      return '—';
+      return { value: '—' };
     default:
-      return style.key.slice(0, 8);
+      return style.paints ? paintsValue(style.paints) : { value: style.key.slice(0, 8) };
   }
 }
 

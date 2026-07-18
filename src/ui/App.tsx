@@ -751,7 +751,7 @@ function InspectStep(props: {
       (props.dsCatalog?.styles ?? []).map((style) => ({
         name: style.name,
         type: DS_STYLE_TYPE_LABEL[style.styleType] ?? 'DS style',
-        value: catalogStyleValue(style)
+        ...catalogStyleValue(style)
       })),
     [props.dsCatalog]
   );

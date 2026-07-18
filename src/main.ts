@@ -35,6 +35,7 @@ import {
   textStyleRow,
   variableTypeLabel,
   type ComponentRow,
+  type PaintLike,
   type TokenRow
 } from './core/inspection';
 import { buildHeuristicPrompt, parseHeuristicResponse } from './core/heuristics';
@@ -599,30 +600,46 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
   };
 }
 
-/** Cap text-style imports so huge libraries stay responsive (AGU-45). */
-const TEXT_STYLE_IMPORT_CAP = 60;
+/** Cap style imports so huge libraries stay responsive (AGU-45/AGU-50). */
+const CATALOG_STYLE_IMPORT_CAP = 100;
+
+/** Keep only what the row renderer needs - raw Paint objects carry
+    non-serializable extras (gradientTransform etc.) that don't belong in
+    the cached catalog. */
+function slimPaint(paint: Paint): PaintLike {
+  if (paint.type === 'SOLID') return { type: 'SOLID', color: paint.color, opacity: paint.opacity };
+  if ('gradientStops' in paint) {
+    return {
+      type: paint.type,
+      gradientStops: paint.gradientStops.map((stop) => ({ color: stop.color, position: stop.position }))
+    };
+  }
+  return { type: paint.type };
+}
 
 /**
- * AGU-45: the REST /styles endpoint returns metadata only - import each
- * published TEXT style through the Plugin API to read its fontSize and
- * lineHeight (same pattern as AGU-42's variable imports). Best-effort:
- * a failed or capped import just leaves the fields undefined.
+ * AGU-45/AGU-50: the REST /styles endpoint returns metadata only - import
+ * each published TEXT/FILL style through the Plugin API to read its
+ * typography or paints (same pattern as AGU-42's variable imports).
+ * Best-effort: a failed or capped import just leaves the fields undefined.
  */
-async function enrichCatalogTextStyles(catalog: DsCatalog): Promise<void> {
+async function enrichCatalogStyles(catalog: DsCatalog): Promise<void> {
   let imported = 0;
   for (const style of catalog.styles) {
-    if (style.styleType !== 'TEXT') continue;
-    if (imported >= TEXT_STYLE_IMPORT_CAP) break;
+    if (style.styleType !== 'TEXT' && style.styleType !== 'FILL') continue;
+    if (imported >= CATALOG_STYLE_IMPORT_CAP) break;
     imported += 1;
     try {
       const local = await figma.importStyleByKeyAsync(style.key);
       if (local.type === 'TEXT') {
         style.fontSize = local.fontSize;
         style.lineHeight = local.lineHeight;
+      } else if (local.type === 'PAINT') {
+        style.paints = local.paints.map(slimPaint);
       }
     } catch {
       // Not importable (e.g. library not accessible from this file) - the
-      // row degrades to a dash in the UI.
+      // row degrades to a dash/short key in the UI.
     }
   }
 }
@@ -649,7 +666,7 @@ async function refreshDsCatalog(force = false): Promise<void> {
       CATALOG_TIMEOUT_MS,
       'Reading the design system catalog'
     );
-    await enrichCatalogTextStyles(catalog);
+    await enrichCatalogStyles(catalog);
     await figma.clientStorage.setAsync(DS_CATALOG_KEY, catalog);
     post({ type: 'ds-catalog:result', catalog, fromCache: false });
   } catch (error) {

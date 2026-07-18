@@ -79,10 +79,40 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
       });
     });
 
-    test('gradient and multi-fill styles are described, not dashed', () => {
-      expect(
-        paintStyleRow({ name: 'g', paints: [{ type: 'GRADIENT_LINEAR' }] }).value
-      ).toBe('Gradient');
+    // AGU-50: gradients get a real gradient swatch and their stop colors.
+    test('gradient styles render stop hexes and a css-gradient swatch', () => {
+      const row = paintStyleRow({
+        name: 'g',
+        paints: [
+          {
+            type: 'GRADIENT_LINEAR',
+            gradientStops: [
+              { color: { r: 0.9647, g: 0.6627, b: 0.0039 }, position: 0 },
+              { color: { r: 1, g: 0.8275, b: 0.3059 }, position: 1 }
+            ]
+          }
+        ]
+      });
+      expect(row.value).toBe('#F6A901 → #FFD34E');
+      expect(row.color).toBe('linear-gradient(135deg, #F6A901 0%, #FFD34E 100%)');
+    });
+
+    test('angular gradients map to conic; many stops summarize', () => {
+      const stops = [0, 0.25, 0.5, 1].map((position) => ({ color: { r: 0, g: 0, b: 0 }, position }));
+      const row = paintStyleRow({ name: 'a', paints: [{ type: 'GRADIENT_ANGULAR', gradientStops: stops }] });
+      expect(row.value).toBe('Gradient · 4 stops');
+      expect(row.color).toContain('conic-gradient(');
+    });
+
+    test('solid paints with opacity follow the "hex | percent" format', () => {
+      const row = paintStyleRow({
+        name: 's',
+        paints: [{ type: 'SOLID', color: { r: 0.0157, g: 0.0235, b: 0.0314 }, opacity: 0.5 }]
+      });
+      expect(row).toMatchObject({ value: '#040608 | 50%', color: '#04060880' });
+    });
+
+    test('multi-fill styles are described, not dashed', () => {
       expect(
         paintStyleRow({ name: 'm', paints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }, { type: 'SOLID', color: { r: 1, g: 1, b: 1 } }] }).value
       ).toBe('2 fills');
@@ -119,25 +149,55 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
     test('text styles render enriched typography, dash when unimported', () => {
       expect(
         catalogStyleValue({ key: 'k1234567', styleType: 'TEXT', fontSize: 48, lineHeight: { unit: 'PIXELS', value: 100 } })
-      ).toBe('48/100');
-      expect(catalogStyleValue({ key: 'k1234567', styleType: 'TEXT' })).toBe('—');
+      ).toEqual({ value: '48/100' });
+      expect(catalogStyleValue({ key: 'k1234567', styleType: 'TEXT' })).toEqual({ value: '—' });
     });
 
     test('grid styles render the style description, dash when absent', () => {
       expect(
         catalogStyleValue({ key: 'k1234567', styleType: 'GRID', description: '4 columns, 16px gutter' })
-      ).toBe('4 columns, 16px gutter');
-      expect(catalogStyleValue({ key: 'k1234567', styleType: 'GRID' })).toBe('—');
+      ).toEqual({ value: '4 columns, 16px gutter' });
+      expect(catalogStyleValue({ key: 'k1234567', styleType: 'GRID' })).toEqual({ value: '—' });
     });
 
     test('effect styles render a dash, never the key', () => {
       expect(
         catalogStyleValue({ key: 'k1234567', styleType: 'EFFECT', description: 'Soft shadow' })
-      ).toBe('—');
+      ).toEqual({ value: '—' });
     });
 
-    test('fill styles keep the short key', () => {
-      expect(catalogStyleValue({ key: 'k1234567', styleType: 'FILL' })).toBe('k1234567');
+    // AGU-50: enriched fills render like local color styles - solid hex or
+    // a gradient swatch; only unimported fills fall back to the short key.
+    test('fill styles with imported paints render color values', () => {
+      expect(
+        catalogStyleValue({
+          key: 'k1234567',
+          styleType: 'FILL',
+          paints: [{ type: 'SOLID', color: { r: 0.0549, g: 0.2235, b: 0.0902 } }]
+        })
+      ).toEqual({ value: '#0E3917', color: '#0E3917' });
+      expect(
+        catalogStyleValue({
+          key: 'k1234567',
+          styleType: 'FILL',
+          paints: [
+            {
+              type: 'GRADIENT_LINEAR',
+              gradientStops: [
+                { color: { r: 0, g: 0, b: 0 }, position: 0 },
+                { color: { r: 1, g: 1, b: 1 }, position: 1 }
+              ]
+            }
+          ]
+        })
+      ).toEqual({
+        value: '#000000 → #FFFFFF',
+        color: 'linear-gradient(135deg, #000000 0%, #FFFFFF 100%)'
+      });
+    });
+
+    test('unimported fill styles keep the short key', () => {
+      expect(catalogStyleValue({ key: 'k1234567', styleType: 'FILL' })).toEqual({ value: 'k1234567' });
     });
   });
 

@@ -1,4 +1,4 @@
-import type { LineHeightLike } from './inspection';
+import type { LineHeightLike, PaintLike } from './inspection';
 import type { HttpRequest } from './providers';
 
 /**
@@ -62,6 +62,9 @@ export interface CatalogStyle {
   /** AGU-47: the owner-written style description from the REST catalog;
       absent when blank or the catalog predates the field. */
   description?: string;
+  /** AGU-50: FILL styles only - slim paint data read via Plugin-API import
+      (solid color/opacity or gradient stops); absent when unimported. */
+  paints?: PaintLike[];
 }
 
 export interface CatalogComponent {
