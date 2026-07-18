@@ -33,6 +33,20 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
       expect(row).toEqual({ value: '#B3CE8C', color: '#B3CE8C' });
     });
 
+    // AGU-49: alpha reads as "hex | percent", not trailing hex bytes; the
+    // swatch keeps the 8-digit form so the chip renders the transparency.
+    test('COLOR values with alpha render as "hex | percent"', () => {
+      const row = formatVariableValue('COLOR', { r: 0.0157, g: 0.0235, b: 0.0314, a: 0.5 });
+      expect(row).toEqual({ value: '#040608 | 50%', color: '#04060880' });
+    });
+
+    test('a fully opaque explicit alpha stays a plain 6-digit hex', () => {
+      expect(formatVariableValue('COLOR', { r: 1, g: 0, b: 0, a: 1 })).toEqual({
+        value: '#FF0000',
+        color: '#FF0000'
+      });
+    });
+
     test('FLOAT values render as plain numbers', () => {
       expect(formatVariableValue('FLOAT', 16)).toEqual({ value: '16' });
       expect(formatVariableValue('FLOAT', 1.5)).toEqual({ value: '1.5' });

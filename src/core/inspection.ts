@@ -54,8 +54,14 @@ export function formatVariableValue(
   switch (resolvedType) {
     case 'COLOR': {
       if (!isRgba(value)) return { value: '—' };
-      const hex = rgbToHex(value);
-      return { value: hex, color: hex };
+      // AGU-49: alpha reads as "#RRGGBB | 50%" - trailing hex bytes are
+      // cryptic. The swatch keeps the 8-digit form so it renders the
+      // transparency.
+      const base = rgbToHex({ r: value.r, g: value.g, b: value.b });
+      if (value.a !== undefined && value.a < 1) {
+        return { value: `${base} | ${Math.round(value.a * 100)}%`, color: rgbToHex(value) };
+      }
+      return { value: base, color: base };
     }
     case 'FLOAT':
       return typeof value === 'number' ? { value: String(value) } : { value: '—' };
