@@ -590,7 +590,8 @@ a:focus-visible {
   border-bottom: 1px solid var(--color-border);
 }
 
-.stat:nth-last-child(-n + 2) {
+/* AGU-43: 7 stats (odd count) - the last row is a lone cell in column 1. */
+.stat:last-child {
   border-bottom: none;
 }
 

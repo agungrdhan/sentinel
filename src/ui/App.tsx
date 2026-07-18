@@ -628,7 +628,21 @@ function SourceStep(props: {
               <dt>Components (this page)</dt>
               <dd>{counts ? counts.localComponents : '-'}</dd>
             </div>
+            <div className="stat">
+              <dt>Library variable collections</dt>
+              <dd>{counts ? counts.libraryCollections : '-'}</dd>
+            </div>
           </dl>
+          {/* AGU-43 diagnostic: which libraries the Plugin API actually sees
+              as publishing variables - names the enabled library by name so
+              a "0 collections despite toggling Assets on" report is provable. */}
+          {ingestion.phase === 'done' && (
+            <p className="caption center-text">
+              {ingestion.summary.libraryNames.length > 0
+                ? `Variable-publishing libraries seen by the plugin: ${ingestion.summary.libraryNames.join(', ')}`
+                : 'The plugin currently sees no variable-publishing libraries enabled in this file.'}
+            </p>
+          )}
           {noneInUse && (
             <p className="alert alert-bad" role="status">
               <CircleXIcon size={14} />
