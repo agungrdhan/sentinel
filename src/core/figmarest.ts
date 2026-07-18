@@ -1,3 +1,4 @@
+import type { LineHeightLike } from './inspection';
 import type { HttpRequest } from './providers';
 
 /**
@@ -53,6 +54,11 @@ export interface CatalogStyle {
   name: string;
   /** REST style_type: FILL | TEXT | EFFECT | GRID. */
   styleType: string;
+  /** AGU-45: TEXT styles only - typography read via Plugin-API import
+      (the REST /styles endpoint carries no values); absent when the
+      import failed, was capped, or the catalog predates the field. */
+  fontSize?: number;
+  lineHeight?: LineHeightLike;
 }
 
 export interface CatalogComponent {

@@ -669,7 +669,7 @@ a:focus-visible {
   border-bottom: 1px solid var(--color-border);
 }
 
-/* AGU-45: one heading per name-path segment (e.g. "Mobile" then "Label")
+/* AGU-44: one heading per name-path segment (e.g. "Mobile" then "Label")
    instead of repeating the full path on every row. Left padding is set
    inline per row (depth * 14px) so arbitrarily deep paths indent correctly;
    this only carries the vertical rhythm. */

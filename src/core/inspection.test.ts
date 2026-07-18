@@ -3,6 +3,7 @@ import {
   buildComponentRow,
   dedupeVariableTokens,
   effectStyleRow,
+  formatTypography,
   formatVariableValue,
   groupByNamePath,
   paintStyleRow,
@@ -77,17 +78,38 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
     });
   });
 
+  describe('formatTypography', () => {
+    test('px line height renders as size/lineHeight', () => {
+      expect(formatTypography(48, { unit: 'PIXELS', value: 100 })).toBe('48/100');
+    });
+
+    test('percent line height keeps the % marker', () => {
+      expect(formatTypography(48, { unit: 'PERCENT', value: 150 })).toBe('48/150%');
+    });
+
+    test('auto line height reads as Auto', () => {
+      expect(formatTypography(48, { unit: 'AUTO' })).toBe('48/Auto');
+    });
+
+    test('fractional values round off float noise', () => {
+      expect(formatTypography(15.999999999999998, { unit: 'PIXELS', value: 19.200000000000003 })).toBe(
+        '16/19.2'
+      );
+    });
+  });
+
   describe('textStyleRow', () => {
-    test('shows family, style, and size', () => {
+    test('shows family, style, and size/line-height', () => {
       const row = textStyleRow({
         name: 'type/body',
         fontName: { family: 'Inter', style: 'Semi Bold' },
-        fontSize: 16
+        fontSize: 16,
+        lineHeight: { unit: 'PIXELS', value: 24 }
       });
       expect(row).toEqual({
         name: 'type/body',
         type: 'Text style',
-        value: 'Inter Semi Bold · 16px'
+        value: 'Inter Semi Bold · 16/24'
       });
     });
   });
@@ -161,7 +183,7 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
     });
   });
 
-  // AGU-45: "Mobile/Label/L" left a residual slash ("Label/L") under a
+  // AGU-44: "Mobile/Label/L" left a residual slash ("Label/L") under a
   // single-level split - group recursively so every segment nests, and
   // flatten to depth-tagged rows the UI can indent directly.
   describe('groupByNamePath', () => {

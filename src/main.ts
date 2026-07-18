@@ -599,6 +599,34 @@ async function fetchDsCatalog(source: StoredDsSource): Promise<DsCatalog> {
   };
 }
 
+/** Cap text-style imports so huge libraries stay responsive (AGU-45). */
+const TEXT_STYLE_IMPORT_CAP = 60;
+
+/**
+ * AGU-45: the REST /styles endpoint returns metadata only - import each
+ * published TEXT style through the Plugin API to read its fontSize and
+ * lineHeight (same pattern as AGU-42's variable imports). Best-effort:
+ * a failed or capped import just leaves the fields undefined.
+ */
+async function enrichCatalogTextStyles(catalog: DsCatalog): Promise<void> {
+  let imported = 0;
+  for (const style of catalog.styles) {
+    if (style.styleType !== 'TEXT') continue;
+    if (imported >= TEXT_STYLE_IMPORT_CAP) break;
+    imported += 1;
+    try {
+      const local = await figma.importStyleByKeyAsync(style.key);
+      if (local.type === 'TEXT') {
+        style.fontSize = local.fontSize;
+        style.lineHeight = local.lineHeight;
+      }
+    } catch {
+      // Not importable (e.g. library not accessible from this file) - the
+      // row degrades to a dash in the UI.
+    }
+  }
+}
+
 /**
  * Read (or reuse) the DS catalog. Failures degrade to the Plugin-API
  * signals with a notice - never a hard ingestion failure (AGU-23 AC).
@@ -621,6 +649,7 @@ async function refreshDsCatalog(force = false): Promise<void> {
       CATALOG_TIMEOUT_MS,
       'Reading the design system catalog'
     );
+    await enrichCatalogTextStyles(catalog);
     await figma.clientStorage.setAsync(DS_CATALOG_KEY, catalog);
     post({ type: 'ds-catalog:result', catalog, fromCache: false });
   } catch (error) {

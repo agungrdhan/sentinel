@@ -122,7 +122,7 @@ interface NameTreeNode<T> {
 }
 
 /**
- * AGU-45: DS names like "Mobile/Label/L" have every "/"-delimited segment
+ * AGU-44: DS names like "Mobile/Label/L" have every "/"-delimited segment
  * as a level of hierarchy, not just the first - a single-level split still
  * leaves a residual slash ("Label/L"). Recurse on every segment so no leaf
  * ever keeps a "/", and flatten the resulting tree (depth-first) into rows
@@ -185,15 +185,32 @@ export function paintStyleRow(style: { name: string; paints: readonly PaintLike[
   return { name: style.name, type, value: paint.type.startsWith('GRADIENT') ? 'Gradient' : paint.type };
 }
 
+/** Figma's LineHeight shape: AUTO carries no value. */
+export type LineHeightLike = { unit: 'PIXELS' | 'PERCENT'; value: number } | { unit: 'AUTO' };
+
+/**
+ * AGU-45: "48/100" - the size/line-height notation designers use, instead of
+ * an opaque style-key fragment. Rounds off floating-point noise from the
+ * Figma API (e.g. 19.200000000000003).
+ */
+export function formatTypography(fontSize: number, lineHeight: LineHeightLike): string {
+  const round = (value: number) => Math.round(value * 100) / 100;
+  const size = round(fontSize);
+  if (lineHeight.unit === 'AUTO') return `${size}/Auto`;
+  const height = round(lineHeight.value);
+  return lineHeight.unit === 'PERCENT' ? `${size}/${height}%` : `${size}/${height}`;
+}
+
 export function textStyleRow(style: {
   name: string;
   fontName: { family: string; style: string };
   fontSize: number;
+  lineHeight: LineHeightLike;
 }): TokenRow {
   return {
     name: style.name,
     type: 'Text style',
-    value: `${style.fontName.family} ${style.fontName.style} · ${style.fontSize}px`
+    value: `${style.fontName.family} ${style.fontName.style} · ${formatTypography(style.fontSize, style.lineHeight)}`
   };
 }
 
