@@ -836,11 +836,9 @@ function InspectStep(props: {
                       <span className="ttype">{row.item.type}</span>
                     </span>
                     <span className="tval">
-                      <span
-                        className={row.item.color ? 'swatch' : 'swatch swatch-empty'}
-                        style={row.item.color ? { background: row.item.color } : undefined}
-                        aria-hidden="true"
-                      />
+                      {row.item.color && (
+                        <span className="swatch" style={{ background: row.item.color }} aria-hidden="true" />
+                      )}
                       {row.item.value}
                     </span>
                   </li>
