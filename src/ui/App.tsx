@@ -802,11 +802,11 @@ function InspectStep(props: {
     value: row.value,
     color: row.color
   }));
+  // AGU-51 follow-up: no value column on the Components tab.
   const componentDisplayRows: DisplayRow[] = components.map((component) => ({
     name: component.name,
     label: 'Components',
-    caption: component.variants ?? 'No variants',
-    value: component.key.slice(0, 8)
+    caption: component.variants ?? 'No variants'
   }));
 
   return (
@@ -853,8 +853,8 @@ function InspectStep(props: {
         </div>
 
         <div className="table-head">
-          <span>Properties Name</span>
-          <span>Value</span>
+          <span>Variable Name</span>
+          {tab === 'tokens' && <span>Value</span>}
         </div>
         {tab === 'tokens' ? (
           tokens.length === 0 ? (
@@ -886,7 +886,8 @@ interface DisplayRow {
   /** Section heading ("official label") this row belongs to. */
   label: string;
   caption: string;
-  value: string;
+  /** Absent on rows without a value column (Components tab). */
+  value?: string;
   color?: string;
 }
 
@@ -915,12 +916,14 @@ function TokenTable(props: { ariaLabel: string; rows: DisplayRow[] }) {
             {row.leafName}
             <span className="tcaption">{row.item.caption}</span>
           </span>
-          <span className="tcell tcell-value">
-            {row.item.color && (
-              <span className="swatch" style={{ background: row.item.color }} aria-hidden="true" />
-            )}
-            {row.item.value}
-          </span>
+          {row.item.value !== undefined && (
+            <span className="tcell tcell-value">
+              {row.item.color && (
+                <span className="swatch" style={{ background: row.item.color }} aria-hidden="true" />
+              )}
+              {row.item.value}
+            </span>
+          )}
         </li>
       ))}
     </ul>
