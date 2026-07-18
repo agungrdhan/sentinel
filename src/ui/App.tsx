@@ -1484,7 +1484,7 @@ function EvaluateReport(props: {
             className="btn btn-mini"
             onClick={() => send({ type: 'remarks:draw', items: remarkItems(visibleIssues) })}
           >
-            Draw all remarks on canvas
+            Annotate all issues in Figma
           </button>
         </div>
       )}
@@ -1535,7 +1535,7 @@ function EvaluateReport(props: {
                     send({ type: 'remarks:draw', items: remarkItems([issue]) });
                   }}
                 >
-                  Draw remark
+                  Annotate
                 </button>
               )}
             </li>

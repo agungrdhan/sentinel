@@ -53,7 +53,6 @@ import {
 } from './core/providers';
 import { classifyParts, type PartCandidate, type PartRef } from './core/parts';
 import { recommendAll, type DsIndex } from './core/recommendations';
-import { remarkLayout } from './core/remarks';
 import { isEvaluationTarget, listScreens } from './core/selection';
 import type { ConsistencyResult, ScannableNode } from './core/types';
 import { scanWcag } from './core/wcag';
@@ -1072,11 +1071,6 @@ async function locateIssueNode(nodeId: string): Promise<void> {
   figma.viewport.scrollAndZoomIntoView([node]);
 }
 
-const REMARK_RED: RGB = { r: 0.88, g: 0.19, b: 0.19 };
-const REMARK_LABEL_WIDTH = 220;
-const REMARK_LABEL_GAP = 24;
-const REMARKS_GROUP_PREFIX = 'Preps remarks';
-
 /** The frame directly under the page that contains `node`. */
 function topLevelFrameOf(node: SceneNode): SceneNode {
   let current: SceneNode = node;
@@ -1087,93 +1081,52 @@ function topLevelFrameOf(node: SceneNode): SceneNode {
 }
 
 /**
- * AGU-53: draw one redline per issue - a red node-name label left of the
- * frame with an arrowed line to the layer - and put the guidance message
- * on the node via Figma's native annotations (the Annotation/Y tool).
- * Where annotations aren't available, the message falls back to a red
- * text note under the label. Re-drawing replaces the previous group.
+ * AGU-53: annotate each flagged layer via Figma's native annotations (the
+ * Annotation/Y tool) - owner-specified format: the layer's top-level frame
+ * name on the first line, the consistency guidance below. No canvas
+ * drawing (redlines proved too cluttered on dense screens); re-annotating
+ * a node replaces its previous annotation.
  */
 async function drawRemarks(items: RemarkItem[]): Promise<void> {
   try {
-    await figma.loadFontAsync({ family: 'Inter', style: 'Regular' });
-    const created: SceneNode[] = [];
-    const groupNames = new Set<string>();
-    let drawn = 0;
-
+    let annotated = 0;
+    let missing = 0;
     for (const item of items) {
       const node = (await figma.getNodeByIdAsync(item.nodeId)) as SceneNode | null;
-      const box = node?.absoluteBoundingBox;
-      if (!node || node.removed || !box) continue;
-      const frame = topLevelFrameOf(node);
-      const frameBox = frame.absoluteBoundingBox ?? box;
-      groupNames.add(`${REMARKS_GROUP_PREFIX} · ${frame.name}`);
-
-      const layout = remarkLayout(frameBox, box, REMARK_LABEL_WIDTH, REMARK_LABEL_GAP);
-
-      const label = figma.createText();
-      label.characters = node.name;
-      label.fontSize = 14;
-      label.fills = [{ type: 'SOLID', color: REMARK_RED }];
-      label.textAutoResize = 'HEIGHT';
-      label.resize(REMARK_LABEL_WIDTH, label.height);
-      label.textAlignHorizontal = 'RIGHT';
-      label.x = layout.labelX;
-      label.y = layout.labelY;
-
-      const line = figma.createLine();
-      line.x = layout.lineX;
-      line.y = layout.lineY;
-      line.resize(layout.lineLength, 0);
-      line.strokes = [{ type: 'SOLID', color: REMARK_RED }];
-      line.strokeWeight = 2;
-      line.strokeCap = 'ARROW_LINES';
-
-      created.push(label, line);
-      try {
-        (node as SceneNode & { annotations: { labelMarkdown: string }[] }).annotations = [
-          { labelMarkdown: item.message }
-        ];
-      } catch {
-        // Annotations need a Dev-Mode-capable plan; degrade to a text note.
-        const note = figma.createText();
-        note.characters = item.message;
-        note.fontSize = 11;
-        note.fills = [{ type: 'SOLID', color: REMARK_RED }];
-        note.textAutoResize = 'HEIGHT';
-        note.resize(REMARK_LABEL_WIDTH, note.height);
-        note.textAlignHorizontal = 'RIGHT';
-        note.x = layout.labelX;
-        note.y = layout.labelY + 20;
-        created.push(note);
+      if (!node || node.removed) {
+        missing += 1;
+        continue;
       }
-      drawn += 1;
+      const frameName = topLevelFrameOf(node).name;
+      (node as SceneNode & { annotations: { labelMarkdown: string }[] }).annotations = [
+        { labelMarkdown: `**${frameName}**\n\n${item.message}` }
+      ];
+      annotated += 1;
     }
 
-    if (drawn === 0) {
+    if (annotated === 0) {
       post({
         type: 'remarks:result',
         ok: false,
-        message: 'None of those layers exist anymore - re-run the evaluation.'
+        message:
+          missing > 0
+            ? 'None of those layers exist anymore - re-run the evaluation.'
+            : 'Nothing to annotate.'
       });
       return;
     }
-
-    // Replace earlier remarks for the same frame(s) instead of stacking.
-    for (const child of [...figma.currentPage.children]) {
-      if (groupNames.has(child.name) && !created.includes(child)) child.remove();
-    }
-    const group = figma.group(created, figma.currentPage);
-    group.name = [...groupNames][0] ?? REMARKS_GROUP_PREFIX;
-    group.expanded = false;
-    figma.viewport.scrollAndZoomIntoView([group]);
-
     post({
       type: 'remarks:result',
       ok: true,
-      message: `${drawn} remark${drawn === 1 ? '' : 's'} drawn on the canvas (grouped as “${group.name}”).`
+      message: `${annotated} annotation${annotated === 1 ? '' : 's'} added - open the Annotation (Y) tool to review.`
     });
   } catch (error) {
-    post({ type: 'remarks:result', ok: false, message: errorMessage(error, 'Drawing remarks failed.') });
+    // Most likely: the annotations API isn't available on this file/plan.
+    post({
+      type: 'remarks:result',
+      ok: false,
+      message: errorMessage(error, 'Annotating failed - this file may not support annotations.')
+    });
   }
 }
 
