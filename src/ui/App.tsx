@@ -722,6 +722,10 @@ function InspectStep(props: {
       <div className="intro">
         <h1 className="h1">Verify the read</h1>
         <p className="muted">Here below is what your design system contains:</p>
+        <button className="linklike" onClick={() => send({ type: 'inspection:load' })}>
+          <RefreshCwIcon size={13} />
+          Re-check design system
+        </button>
       </div>
 
       {props.dsCatalog?.variablesNotice && (

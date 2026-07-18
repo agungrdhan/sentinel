@@ -225,7 +225,45 @@ interface LibraryVariableValue {
   value: unknown;
 }
 
-/** Library variables with default-mode values (import capped). */
+/**
+ * AGU-42: a semantic variable (e.g. "base/primary") commonly holds a
+ * VARIABLE_ALIAS pointing at a primitive variable in another collection
+ * rather than a literal value - resolve the chain (depth-capped) so
+ * aliased library variables render their real value instead of a dash.
+ */
+const MAX_LOCAL_ALIAS_DEPTH = 5;
+
+async function resolveLocalVariableValue(
+  id: string,
+  defaultModeByCollection: Map<string, string>,
+  depth: number
+): Promise<unknown> {
+  if (depth > MAX_LOCAL_ALIAS_DEPTH) return undefined;
+  let variable: Variable | null;
+  try {
+    variable = await figma.variables.getVariableByIdAsync(id);
+  } catch {
+    return undefined;
+  }
+  if (!variable) return undefined;
+
+  let modeId = defaultModeByCollection.get(variable.variableCollectionId);
+  if (!modeId) {
+    const owner = await figma.variables.getVariableCollectionByIdAsync(variable.variableCollectionId);
+    modeId = owner?.modes[0]?.modeId ?? '';
+    defaultModeByCollection.set(variable.variableCollectionId, modeId);
+  }
+  const raw = modeId ? variable.valuesByMode[modeId] : undefined;
+  if (raw && typeof raw === 'object' && (raw as { type?: string }).type === 'VARIABLE_ALIAS') {
+    const aliasId = (raw as { id?: string }).id;
+    return typeof aliasId === 'string'
+      ? resolveLocalVariableValue(aliasId, defaultModeByCollection, depth + 1)
+      : undefined;
+  }
+  return raw;
+}
+
+/** Library variables with default-mode values (import capped, aliases resolved). */
 async function collectLibraryVariables(): Promise<LibraryVariableValue[]> {
   const result: LibraryVariableValue[] = [];
   const defaultModeByCollection = new Map<string, string>();
@@ -242,17 +280,8 @@ async function collectLibraryVariables(): Promise<LibraryVariableValue[]> {
       imported += 1;
       try {
         const local = await figma.variables.importVariableByKeyAsync(variable.key);
-        let modeId = defaultModeByCollection.get(local.variableCollectionId);
-        if (!modeId) {
-          const owner = await figma.variables.getVariableCollectionByIdAsync(local.variableCollectionId);
-          modeId = owner?.modes[0]?.modeId ?? '';
-          defaultModeByCollection.set(local.variableCollectionId, modeId);
-        }
-        result.push({
-          name: variable.name,
-          resolvedType: variable.resolvedType,
-          value: local.valuesByMode[modeId]
-        });
+        const value = await resolveLocalVariableValue(local.id, defaultModeByCollection, 0);
+        result.push({ name: variable.name, resolvedType: variable.resolvedType, value });
       } catch {
         result.push({ name: variable.name, resolvedType: variable.resolvedType, value: undefined });
       }
