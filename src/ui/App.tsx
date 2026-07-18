@@ -5,6 +5,8 @@ import {
   ArrowLeftIcon,
   ArrowRightIcon,
   CheckIcon,
+  CircleMinusIcon,
+  CirclePlusIcon,
   CircleXIcon,
   ClipboardIcon,
   EyeIcon,
@@ -19,12 +21,14 @@ import {
 } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import {
+  buildTokenSections,
   catalogStyleValue,
   dedupeVariableTokens,
   formatVariableValue,
-  groupByNamePath,
+  officialLabel,
   variableTypeLabel,
   type ComponentRow,
+  type SectionRow,
   type TokenRow
 } from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
@@ -790,6 +794,21 @@ function InspectStep(props: {
   const tokens = dedupeVariableTokens([...catalogVariables, ...catalogTokens, ...state.tokens]);
   const components = [...catalogComponents, ...state.components];
 
+  // AGU-51: both tabs normalize into one display shape for the section table.
+  const tokenDisplayRows: DisplayRow[] = tokens.map((row) => ({
+    name: row.name,
+    label: officialLabel(row.type),
+    caption: row.type,
+    value: row.value,
+    color: row.color
+  }));
+  const componentDisplayRows: DisplayRow[] = components.map((component) => ({
+    name: component.name,
+    label: 'Components',
+    caption: component.variants ?? 'No variants',
+    value: component.key.slice(0, 8)
+  }));
+
   return (
     <div className="screen">
       {!maximized && (
@@ -834,67 +853,19 @@ function InspectStep(props: {
         </div>
 
         <div className="table-head">
-          <span>Name</span>
+          <span>Properties Name</span>
           <span>Value</span>
         </div>
-        {/* AGU-44: every "/"-delimited segment nests as its own level (not
-            just the first) - group headings and leaf rows indent by depth,
-            and top-level groups get extra breathing room between sections. */}
         {tab === 'tokens' ? (
           tokens.length === 0 ? (
             <p className="alert alert-bad">No tokens found in the connected design system or local styles.</p>
           ) : (
-            <ul className="table scroll" aria-label="Design tokens">
-              {groupByNamePath(tokens).map((row, index) =>
-                row.kind === 'group' ? (
-                  <li
-                    key={`g-${index}`}
-                    className={row.depth === 0 ? 'tgroup-label top' : 'tgroup-label'}
-                    style={{ paddingLeft: 12 + row.depth * 14 }}
-                  >
-                    {row.label}
-                  </li>
-                ) : (
-                  <li className="trow" key={`${row.item.name}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
-                    <span className="tname">
-                      {row.leafName}
-                      <span className="ttype">{row.item.type}</span>
-                    </span>
-                    <span className="tval">
-                      {row.item.color && (
-                        <span className="swatch" style={{ background: row.item.color }} aria-hidden="true" />
-                      )}
-                      {row.item.value}
-                    </span>
-                  </li>
-                )
-              )}
-            </ul>
+            <TokenTable key="tokens" ariaLabel="Design tokens" rows={tokenDisplayRows} />
           )
         ) : components.length === 0 ? (
           <p className="alert alert-bad">No components found in the connected design system or on this page.</p>
         ) : (
-          <ul className="table scroll" aria-label="Components">
-            {groupByNamePath(components).map((row, index) =>
-              row.kind === 'group' ? (
-                <li
-                  key={`g-${index}`}
-                  className={row.depth === 0 ? 'tgroup-label top' : 'tgroup-label'}
-                  style={{ paddingLeft: 12 + row.depth * 14 }}
-                >
-                  {row.label}
-                </li>
-              ) : (
-                <li className="trow" key={`${row.item.key}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
-                  <span className="tname">
-                    {row.leafName}
-                    <span className="ttype">{row.item.variants ?? 'No variants'}</span>
-                  </span>
-                  <span className="tval">{row.item.key.slice(0, 8)}</span>
-                </li>
-              )
-            )}
-          </ul>
+          <TokenTable key="components" ariaLabel="Components" rows={componentDisplayRows} />
         )}
       </div>
 
@@ -906,6 +877,83 @@ function InspectStep(props: {
           </button>
         </div>
       )}
+    </div>
+  );
+}
+
+interface DisplayRow {
+  name: string;
+  /** Section heading ("official label") this row belongs to. */
+  label: string;
+  caption: string;
+  value: string;
+  color?: string;
+}
+
+/**
+ * AGU-51 (Figma 92-3452): the Official label / Parent / Child token table.
+ * Child groups collapse/expand; collapse state is keyed by the stable
+ * section path so it survives re-renders within a tab.
+ */
+function TokenTable(props: { ariaLabel: string; rows: DisplayRow[] }) {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const sections = useMemo(() => buildTokenSections(props.rows, (row) => row.label), [props.rows]);
+
+  const toggle = (path: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+
+  const rowList = (rows: SectionRow<DisplayRow>[], indented: boolean, key: string) => (
+    <ul className={indented ? 'tgroup indent' : 'tgroup'} key={key}>
+      {rows.map((row, index) => (
+        <li className="trow" key={`${row.item.name}-${index}`}>
+          <span className="tcell tcell-name">
+            {row.leafName}
+            <span className="tcaption">{row.item.caption}</span>
+          </span>
+          <span className="tcell tcell-value">
+            {row.item.color && (
+              <span className="swatch" style={{ background: row.item.color }} aria-hidden="true" />
+            )}
+            {row.item.value}
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+
+  return (
+    <div className="ttable scroll" aria-label={props.ariaLabel}>
+      {sections.map((section) => (
+        <section className="tsection" key={section.label}>
+          <h2 className="tsection-label">{section.label}</h2>
+          {section.blocks.map((block, index) =>
+            block.kind === 'parent' ? (
+              <p className="tparent" key={`p-${index}`}>
+                {block.label}
+              </p>
+            ) : block.kind === 'rows' ? (
+              rowList(block.rows, false, `r-${index}`)
+            ) : (
+              <div className="tchild" key={block.path}>
+                <button
+                  className="tchild-head"
+                  aria-expanded={!collapsed.has(block.path)}
+                  onClick={() => toggle(block.path)}
+                >
+                  {collapsed.has(block.path) ? <CirclePlusIcon size={16} /> : <CircleMinusIcon size={16} />}
+                  {block.label}
+                </button>
+                {!collapsed.has(block.path) && rowList(block.rows, true, block.path)}
+              </div>
+            )
+          )}
+        </section>
+      ))}
     </div>
   );
 }

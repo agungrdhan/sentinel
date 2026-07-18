@@ -6,7 +6,8 @@ import {
   effectStyleRow,
   formatTypography,
   formatVariableValue,
-  groupByNamePath,
+  buildTokenSections,
+  officialLabel,
   paintStyleRow,
   rgbToHex,
   textStyleRow,
@@ -93,14 +94,14 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
           }
         ]
       });
-      expect(row.value).toBe('#F6A901 → #FFD34E');
+      expect(row.value).toBe('#F6A901 • #FFD34E');
       expect(row.color).toBe('linear-gradient(135deg, #F6A901 0%, #FFD34E 100%)');
     });
 
     test('angular gradients map to conic; many stops summarize', () => {
       const stops = [0, 0.25, 0.5, 1].map((position) => ({ color: { r: 0, g: 0, b: 0 }, position }));
       const row = paintStyleRow({ name: 'a', paints: [{ type: 'GRADIENT_ANGULAR', gradientStops: stops }] });
-      expect(row.value).toBe('Gradient · 4 stops');
+      expect(row.value).toBe('4 stops');
       expect(row.color).toContain('conic-gradient(');
     });
 
@@ -115,7 +116,7 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
     test('multi-fill styles are described, not dashed', () => {
       expect(
         paintStyleRow({ name: 'm', paints: [{ type: 'SOLID', color: { r: 0, g: 0, b: 0 } }, { type: 'SOLID', color: { r: 1, g: 1, b: 1 } }] }).value
-      ).toBe('2 fills');
+      ).toBe('2 fill types');
     });
 
     test('empty paints degrade to a dash', () => {
@@ -191,7 +192,7 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
           ]
         })
       ).toEqual({
-        value: '#000000 → #FFFFFF',
+        value: '#000000 • #FFFFFF',
         color: 'linear-gradient(135deg, #000000 0%, #FFFFFF 100%)'
       });
     });
@@ -289,74 +290,113 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
   // AGU-44: "Mobile/Label/L" left a residual slash ("Label/L") under a
   // single-level split - group recursively so every segment nests, and
   // flatten to depth-tagged rows the UI can indent directly.
-  describe('groupByNamePath', () => {
-    test('fully nests multi-segment names - no leaf keeps a slash', () => {
-      const items = [{ name: 'Mobile/Label/L' }, { name: 'Mobile/Label/S' }, { name: 'Mobile/Heading/H1' }];
-      expect(groupByNamePath(items)).toEqual([
-        { kind: 'group', label: 'Mobile', depth: 0 },
-        { kind: 'group', label: 'Label', depth: 1 },
-        { kind: 'leaf', item: { name: 'Mobile/Label/L' }, leafName: 'L', depth: 2 },
-        { kind: 'leaf', item: { name: 'Mobile/Label/S' }, leafName: 'S', depth: 2 },
-        { kind: 'group', label: 'Heading', depth: 1 },
-        { kind: 'leaf', item: { name: 'Mobile/Heading/H1' }, leafName: 'H1', depth: 2 }
-      ]);
+  // AGU-51: Official label / Parent / Child structure from the owner's
+  // Figma redesign (node 92-3452).
+  describe('officialLabel', () => {
+    test('maps row types to section labels', () => {
+      expect(officialLabel('DS text style')).toBe('Text Styles');
+      expect(officialLabel('Text style')).toBe('Text Styles');
+      expect(officialLabel('DS grid style')).toBe('Layout guide styles');
+      expect(officialLabel('DS color style')).toBe('Color Styles');
+      expect(officialLabel('DS effect style')).toBe('Effect styles');
+      expect(officialLabel('DS color variable')).toBe('Color Variables');
+      expect(officialLabel('DS number variable')).toBe('Number Variables');
     });
 
-    test('two-segment names still produce exactly one group and one leaf', () => {
-      const items = [{ name: 'base/primary-selected' }, { name: 'base/border' }];
-      expect(groupByNamePath(items)).toEqual([
-        { kind: 'group', label: 'base', depth: 0 },
-        { kind: 'leaf', item: { name: 'base/primary-selected' }, leafName: 'primary-selected', depth: 1 },
-        { kind: 'leaf', item: { name: 'base/border' }, leafName: 'border', depth: 1 }
-      ]);
+    test('unknown types pass through unchanged', () => {
+      expect(officialLabel('Mystery')).toBe('Mystery');
     });
+  });
 
-    test('names without a slash render as plain depth-0 leaves, no group wrapper', () => {
-      expect(groupByNamePath([{ name: 'Solo' }])).toEqual([
-        { kind: 'leaf', item: { name: 'Solo' }, leafName: 'Solo', depth: 0 }
-      ]);
-    });
+  describe('buildTokenSections', () => {
+    const label = (item: { type: string }) => officialLabel(item.type);
 
-    test('a group and a flat leaf can sit side by side at the root, in encounter order', () => {
-      const items = [{ name: 'Solo' }, { name: 'base/border' }];
-      expect(groupByNamePath(items).map((r) => (r.kind === 'group' ? r.label : r.leafName))).toEqual([
-        'Solo',
-        'base',
-        'border'
-      ]);
-    });
-
-    test('same-path items merge into one section at every level, even when interleaved', () => {
+    test('groups holding only rows become collapsible children under parents', () => {
       const items = [
-        { name: 'Mobile/Label/L' },
-        { name: 'Mobile/Heading/H1' },
-        { name: 'Mobile/Label/S' }
+        { name: 'Mobile/Label/L', type: 'DS text style' },
+        { name: 'Mobile/Label/S', type: 'DS text style' },
+        { name: 'Mobile/Heading/H1', type: 'DS text style' }
       ];
-      const rows = groupByNamePath(items);
-      // Exactly one "Mobile" group and one "Label" subgroup, not two of either.
-      expect(rows.filter((r) => r.kind === 'group' && r.label === 'Mobile')).toHaveLength(1);
-      expect(rows.filter((r) => r.kind === 'group' && r.label === 'Label')).toHaveLength(1);
-      // Label's two leaves (L, S) land together, not split across the interleaving Heading group.
-      const labelIndex = rows.findIndex((r) => r.kind === 'group' && r.label === 'Label');
-      const headingIndex = rows.findIndex((r) => r.kind === 'group' && r.label === 'Heading');
-      expect(rows.slice(labelIndex + 1, headingIndex).map((r) => (r.kind === 'leaf' ? r.leafName : null))).toEqual([
-        'L',
-        'S'
+      const sections = buildTokenSections(items, label);
+      expect(sections).toHaveLength(1);
+      expect(sections[0].label).toBe('Text Styles');
+      expect(sections[0].blocks).toEqual([
+        { kind: 'parent', label: 'Mobile' },
+        {
+          kind: 'child',
+          label: 'Label',
+          path: 'Text Styles/Mobile/Label',
+          rows: [
+            { item: items[0], leafName: 'L' },
+            { item: items[1], leafName: 'S' }
+          ]
+        },
+        {
+          kind: 'child',
+          label: 'Heading',
+          path: 'Text Styles/Mobile/Heading',
+          rows: [{ item: items[2], leafName: 'H1' }]
+        }
       ]);
     });
 
-    test('preserves extra fields on each leaf item alongside leafName', () => {
-      const rows = groupByNamePath([{ name: 'base/border', value: '#283037' }]);
-      expect(rows[1]).toEqual({
-        kind: 'leaf',
-        item: { name: 'base/border', value: '#283037' },
-        leafName: 'border',
-        depth: 1
-      });
+    test('ungrouped rows sit directly under the official label', () => {
+      const items = [{ name: 'Social Club Brand Color', type: 'DS color style' }];
+      expect(buildTokenSections(items, label)[0].blocks).toEqual([
+        { kind: 'rows', rows: [{ item: items[0], leafName: 'Social Club Brand Color' }] }
+      ]);
     });
 
-    test('empty input yields no rows', () => {
-      expect(groupByNamePath([])).toEqual([]);
+    test('a single-segment group is a collapsible child, not a parent', () => {
+      const items = [
+        { name: 'base/primary', type: 'DS color variable' },
+        { name: 'base/border', type: 'DS color variable' }
+      ];
+      expect(buildTokenSections(items, label)[0].blocks).toEqual([
+        {
+          kind: 'child',
+          label: 'base',
+          path: 'Color Variables/base',
+          rows: [
+            { item: items[0], leafName: 'primary' },
+            { item: items[1], leafName: 'border' }
+          ]
+        }
+      ]);
+    });
+
+    test('sections follow the design order regardless of arrival order', () => {
+      const items = [
+        { name: 'base/primary', type: 'DS color variable' },
+        { name: 'Shadow/soft', type: 'DS effect style' },
+        { name: 'Mobile/Label/L', type: 'DS text style' }
+      ];
+      expect(buildTokenSections(items, label).map((s) => s.label)).toEqual([
+        'Text Styles',
+        'Effect styles',
+        'Color Variables'
+      ]);
+    });
+
+    test('a parent with direct rows and subgroups renders rows before children', () => {
+      const items = [
+        { name: 'Mobile/Base', type: 'DS text style' },
+        { name: 'Mobile/Label/L', type: 'DS text style' }
+      ];
+      expect(buildTokenSections(items, label)[0].blocks).toEqual([
+        { kind: 'parent', label: 'Mobile' },
+        { kind: 'rows', rows: [{ item: items[0], leafName: 'Base' }] },
+        {
+          kind: 'child',
+          label: 'Label',
+          path: 'Text Styles/Mobile/Label',
+          rows: [{ item: items[1], leafName: 'L' }]
+        }
+      ]);
+    });
+
+    test('empty input yields no sections', () => {
+      expect(buildTokenSections([], label)).toEqual([]);
     });
   });
 

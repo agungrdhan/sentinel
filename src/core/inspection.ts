@@ -117,26 +117,16 @@ export function dedupeVariableTokens(rows: TokenRow[]): TokenRow[] {
   return result;
 }
 
-export type NamePathRow<T> =
-  | { kind: 'group'; label: string; depth: number }
-  | { kind: 'leaf'; item: T; leafName: string; depth: number };
-
 interface NameTreeNode<T> {
   /** Ordered entries: a leaf item, or a nested group keyed by its label. */
   entries: ({ kind: 'leaf'; item: T; leafName: string } | { kind: 'group'; label: string; node: NameTreeNode<T> })[];
   groupByLabel: Map<string, NameTreeNode<T>>;
 }
 
-/**
- * AGU-44: DS names like "Mobile/Label/L" have every "/"-delimited segment
- * as a level of hierarchy, not just the first - a single-level split still
- * leaves a residual slash ("Label/L"). Recurse on every segment so no leaf
- * ever keeps a "/", and flatten the resulting tree (depth-first) into rows
- * the UI can render as a flat, indented list. A name with no slash is a
- * plain depth-0 leaf with no group wrapper; same-path items merge into one
- * section at every level, even when they arrive interleaved with others.
- */
-export function groupByNamePath<T extends { name: string }>(items: T[]): NamePathRow<T>[] {
+/** AGU-44: every "/"-delimited segment is a level of hierarchy - build the
+ *  full tree so no leaf ever keeps a slash; same-path items merge into one
+ *  node at every level, even when they arrive interleaved with others. */
+function buildNameTree<T extends { name: string }>(items: T[]): NameTreeNode<T> {
   const root: NameTreeNode<T> = { entries: [], groupByLabel: new Map() };
 
   const insert = (node: NameTreeNode<T>, segments: string[], item: T) => {
@@ -155,21 +145,116 @@ export function groupByNamePath<T extends { name: string }>(items: T[]): NamePat
   };
 
   for (const item of items) insert(root, item.name.split('/'), item);
+  return root;
+}
 
-  const rows: NamePathRow<T>[] = [];
-  const flatten = (node: NameTreeNode<T>, depth: number) => {
-    for (const entry of node.entries) {
-      if (entry.kind === 'leaf') {
-        rows.push({ kind: 'leaf', item: entry.item, leafName: entry.leafName, depth });
-      } else {
-        rows.push({ kind: 'group', label: entry.label, depth });
-        flatten(entry.node, depth + 1);
+/* ---- AGU-51: Official label / Parent / Child table structure ---- */
+
+/** Maps a row's display type to its section heading ("official label"). */
+const OFFICIAL_LABEL: Record<string, string> = {
+  'Text style': 'Text Styles',
+  'DS text style': 'Text Styles',
+  'Color style': 'Color Styles',
+  'DS color style': 'Color Styles',
+  'Grid style': 'Layout guide styles',
+  'DS grid style': 'Layout guide styles',
+  'Effect style': 'Effect styles',
+  'DS effect style': 'Effect styles',
+  'DS color variable': 'Color Variables',
+  'DS number variable': 'Number Variables',
+  'DS string variable': 'String Variables',
+  'DS boolean variable': 'Boolean Variables',
+  'DS variable': 'Variables',
+  'DS style': 'Other styles'
+};
+
+export function officialLabel(type: string): string {
+  return OFFICIAL_LABEL[type] ?? type;
+}
+
+/** Fixed section order from the owner's design; unknown labels follow after. */
+const SECTION_ORDER = [
+  'Text Styles',
+  'Layout guide styles',
+  'Color Styles',
+  'Effect styles',
+  'Color Variables',
+  'Number Variables',
+  'String Variables',
+  'Boolean Variables',
+  'Variables',
+  'Components'
+];
+
+export interface SectionRow<T> {
+  item: T;
+  leafName: string;
+}
+
+export type SectionBlock<T> =
+  | { kind: 'parent'; label: string }
+  | { kind: 'rows'; rows: SectionRow<T>[] }
+  | { kind: 'child'; label: string; path: string; rows: SectionRow<T>[] };
+
+export interface TokenSection<T> {
+  label: string;
+  blocks: SectionBlock<T>[];
+}
+
+/**
+ * AGU-51 (Figma 92-3452): the Inspect table structure - rows bucket into
+ * sections by kind ("official label"), then their "/" name paths resolve
+ * to Parent lines (groups that contain deeper groups) and collapsible
+ * Child groups (groups holding only rows). Leaves with no grouping sit
+ * directly under the section label; a parent's direct leaves render as
+ * rows before its child groups. Child paths are stable keys for collapse
+ * state.
+ */
+export function buildTokenSections<T extends { name: string }>(
+  items: T[],
+  labelOf: (item: T) => string
+): TokenSection<T>[] {
+  const bySection = new Map<string, T[]>();
+  for (const item of items) {
+    const label = labelOf(item);
+    const bucket = bySection.get(label);
+    if (bucket) bucket.push(item);
+    else bySection.set(label, [item]);
+  }
+
+  const labels = [...bySection.keys()].sort((a, b) => {
+    const ia = SECTION_ORDER.indexOf(a);
+    const ib = SECTION_ORDER.indexOf(b);
+    return (ia === -1 ? SECTION_ORDER.length : ia) - (ib === -1 ? SECTION_ORDER.length : ib);
+  });
+
+  const leavesOf = <U,>(node: NameTreeNode<U>): SectionRow<U>[] =>
+    node.entries.flatMap((entry) =>
+      entry.kind === 'leaf' ? [{ item: entry.item, leafName: entry.leafName }] : []
+    );
+
+  return labels.map((label) => {
+    const tree = buildNameTree(bySection.get(label) ?? []);
+    const blocks: SectionBlock<T>[] = [];
+
+    const walk = (node: NameTreeNode<T>, path: string) => {
+      const rows = leavesOf(node);
+      if (rows.length > 0) blocks.push({ kind: 'rows', rows });
+      for (const entry of node.entries) {
+        if (entry.kind !== 'group') continue;
+        const childPath = `${path}/${entry.label}`;
+        if (entry.node.groupByLabel.size === 0) {
+          blocks.push({ kind: 'child', label: entry.label, path: childPath, rows: leavesOf(entry.node) });
+        } else {
+          blocks.push({ kind: 'parent', label: entry.label });
+          walk(entry.node, childPath);
+        }
       }
-    }
-  };
-  flatten(root, 0);
+    };
+    walk(tree, label);
 
-  return rows;
+    return { label, blocks };
+  });
 }
 
 export interface PaintLike {
@@ -196,7 +281,7 @@ const GRADIENT_CSS: Record<string, (stops: string) => string> = {
  */
 export function paintsValue(paints: readonly PaintLike[]): { value: string; color?: string } {
   if (paints.length === 0) return { value: '—' };
-  if (paints.length > 1) return { value: `${paints.length} fills` };
+  if (paints.length > 1) return { value: `${paints.length} fill types` };
   const [paint] = paints;
   if (paint.type === 'SOLID' && paint.color) {
     const base = rgbToHex({ r: paint.color.r, g: paint.color.g, b: paint.color.b });
@@ -212,10 +297,11 @@ export function paintsValue(paints: readonly PaintLike[]): { value: string; colo
   if (toCss && paint.gradientStops && paint.gradientStops.length > 0) {
     const stops = paint.gradientStops;
     const css = toCss(stops.map((s) => `${rgbToHex(s.color)} ${Math.round(s.position * 100)}%`).join(', '));
+    // AGU-51 mock formats: "#6E64E7 • #F08000", or "6 stops" past three.
     const value =
       stops.length > 3
-        ? `Gradient · ${stops.length} stops`
-        : stops.map((s) => rgbToHex({ r: s.color.r, g: s.color.g, b: s.color.b })).join(' → ');
+        ? `${stops.length} stops`
+        : stops.map((s) => rgbToHex({ r: s.color.r, g: s.color.g, b: s.color.b })).join(' • ');
     return { value, color: css };
   }
   return { value: paint.type.startsWith('GRADIENT') ? 'Gradient' : paint.type };

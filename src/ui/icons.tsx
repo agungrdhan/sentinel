@@ -232,3 +232,24 @@ export function Minimize2Icon(props: IconProps) {
     </LucideIcon>
   );
 }
+
+/** lucide: circle-minus */
+export function CircleMinusIcon(props: IconProps) {
+  return (
+    <LucideIcon {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M8 12h8" />
+    </LucideIcon>
+  );
+}
+
+/** lucide: circle-plus */
+export function CirclePlusIcon(props: IconProps) {
+  return (
+    <LucideIcon {...props}>
+      <circle cx="12" cy="12" r="10" />
+      <path d="M8 12h8" />
+      <path d="M12 8v8" />
+    </LucideIcon>
+  );
+}
