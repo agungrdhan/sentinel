@@ -1071,19 +1071,11 @@ async function locateIssueNode(nodeId: string): Promise<void> {
   figma.viewport.scrollAndZoomIntoView([node]);
 }
 
-/** The frame directly under the page that contains `node`. */
-function topLevelFrameOf(node: SceneNode): SceneNode {
-  let current: SceneNode = node;
-  while (current.parent && current.parent.type !== 'PAGE') {
-    current = current.parent as SceneNode;
-  }
-  return current;
-}
-
 /**
  * AGU-53: annotate each flagged layer via Figma's native annotations (the
- * Annotation/Y tool) - owner-specified format: the layer's top-level frame
- * name on the first line, the consistency guidance below. No canvas
+ * Annotation/Y tool) - owner-specified format: the flagged layer's own
+ * name on the first line (the exact component/frame the comment is about,
+ * not the screen it sits in), the consistency guidance below. No canvas
  * drawing (redlines proved too cluttered on dense screens); re-annotating
  * a node replaces its previous annotation.
  */
@@ -1097,9 +1089,8 @@ async function drawRemarks(items: RemarkItem[]): Promise<void> {
         missing += 1;
         continue;
       }
-      const frameName = topLevelFrameOf(node).name;
       (node as SceneNode & { annotations: { labelMarkdown: string }[] }).annotations = [
-        { labelMarkdown: `**${frameName}**\n\n${item.message}` }
+        { labelMarkdown: `**${node.name}**\n\n${item.message}` }
       ];
       annotated += 1;
     }
