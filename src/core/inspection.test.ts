@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import {
   buildComponentRow,
+  catalogStyleValue,
   dedupeVariableTokens,
   effectStyleRow,
   formatTypography,
@@ -95,6 +96,34 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
       expect(formatTypography(15.999999999999998, { unit: 'PIXELS', value: 19.200000000000003 })).toBe(
         '16/19.2'
       );
+    });
+  });
+
+  // AGU-47: catalog rows show what helps a designer verify - typography for
+  // text, the owner-written description for grids, nothing for effects.
+  describe('catalogStyleValue', () => {
+    test('text styles render enriched typography, dash when unimported', () => {
+      expect(
+        catalogStyleValue({ key: 'k1234567', styleType: 'TEXT', fontSize: 48, lineHeight: { unit: 'PIXELS', value: 100 } })
+      ).toBe('48/100');
+      expect(catalogStyleValue({ key: 'k1234567', styleType: 'TEXT' })).toBe('—');
+    });
+
+    test('grid styles render the style description, dash when absent', () => {
+      expect(
+        catalogStyleValue({ key: 'k1234567', styleType: 'GRID', description: '4 columns, 16px gutter' })
+      ).toBe('4 columns, 16px gutter');
+      expect(catalogStyleValue({ key: 'k1234567', styleType: 'GRID' })).toBe('—');
+    });
+
+    test('effect styles render a dash, never the key', () => {
+      expect(
+        catalogStyleValue({ key: 'k1234567', styleType: 'EFFECT', description: 'Soft shadow' })
+      ).toBe('—');
+    });
+
+    test('fill styles keep the short key', () => {
+      expect(catalogStyleValue({ key: 'k1234567', styleType: 'FILL' })).toBe('k1234567');
     });
   });
 

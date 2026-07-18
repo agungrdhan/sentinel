@@ -19,8 +19,8 @@ import {
 } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
 import {
+  catalogStyleValue,
   dedupeVariableTokens,
-  formatTypography,
   formatVariableValue,
   groupByNamePath,
   variableTypeLabel,
@@ -715,14 +715,7 @@ function InspectStep(props: {
       (props.dsCatalog?.styles ?? []).map((style) => ({
         name: style.name,
         type: DS_STYLE_TYPE_LABEL[style.styleType] ?? 'DS style',
-        // AGU-45: text styles show real typography ("48/100"); a key hash
-        // is meaningless to a designer, so unimported ones show a dash.
-        value:
-          style.styleType === 'TEXT'
-            ? style.fontSize !== undefined && style.lineHeight
-              ? formatTypography(style.fontSize, style.lineHeight)
-              : '—'
-            : style.key.slice(0, 8)
+        value: catalogStyleValue(style)
       })),
     [props.dsCatalog]
   );

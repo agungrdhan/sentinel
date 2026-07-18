@@ -201,6 +201,34 @@ export function formatTypography(fontSize: number, lineHeight: LineHeightLike): 
   return lineHeight.unit === 'PERCENT' ? `${size}/${height}%` : `${size}/${height}`;
 }
 
+/**
+ * AGU-47: value column for a REST-catalog style row - each type shows what
+ * actually helps a designer verify the read. TEXT gets the imported
+ * typography (AGU-45), GRID the owner-written style description, EFFECT
+ * nothing (a key fragment helps nobody), FILL keeps the short key until a
+ * better value exists.
+ */
+export function catalogStyleValue(style: {
+  key: string;
+  styleType: string;
+  fontSize?: number;
+  lineHeight?: LineHeightLike;
+  description?: string;
+}): string {
+  switch (style.styleType) {
+    case 'TEXT':
+      return style.fontSize !== undefined && style.lineHeight
+        ? formatTypography(style.fontSize, style.lineHeight)
+        : '—';
+    case 'GRID':
+      return style.description ?? '—';
+    case 'EFFECT':
+      return '—';
+    default:
+      return style.key.slice(0, 8);
+  }
+}
+
 export function textStyleRow(style: {
   name: string;
   fontName: { family: string; style: string };

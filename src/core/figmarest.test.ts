@@ -226,6 +226,24 @@ describe('Figma REST access (P2 FR-11 / AGU-22)', () => {
       ]);
     });
 
+    // AGU-47: grid rows surface the owner-written style description.
+    test('captures the style description when present and non-blank', () => {
+      const catalog = parseStylesCatalog({
+        meta: {
+          styles: [
+            { key: 'g1', name: 'Grid iPhone 13 Mini', style_type: 'GRID', description: '4 columns, 16px gutter' },
+            { key: 'g2', name: 'Grid Desktop', style_type: 'GRID', description: '   ' },
+            { key: 'e1', name: 'Shadow/soft', style_type: 'EFFECT' }
+          ]
+        }
+      });
+      expect(catalog).toEqual([
+        { key: 'g1', name: 'Grid iPhone 13 Mini', styleType: 'GRID', description: '4 columns, 16px gutter' },
+        { key: 'g2', name: 'Grid Desktop', styleType: 'GRID' },
+        { key: 'e1', name: 'Shadow/soft', styleType: 'EFFECT' }
+      ]);
+    });
+
     test('unexpected shapes yield an empty catalog', () => {
       expect(parseStylesCatalog({})).toEqual([]);
       expect(parseStylesCatalog(null)).toEqual([]);

@@ -59,6 +59,9 @@ export interface CatalogStyle {
       import failed, was capped, or the catalog predates the field. */
   fontSize?: number;
   lineHeight?: LineHeightLike;
+  /** AGU-47: the owner-written style description from the REST catalog;
+      absent when blank or the catalog predates the field. */
+  description?: string;
 }
 
 export interface CatalogComponent {
@@ -183,7 +186,15 @@ export function parseStylesCatalog(response: unknown): CatalogStyle[] {
   if (!Array.isArray(items)) return [];
   return items
     .filter((s: any) => typeof s?.key === 'string' && typeof s?.name === 'string')
-    .map((s: any) => ({ key: s.key, name: s.name, styleType: String(s.style_type ?? 'FILL') }));
+    .map((s: any) => {
+      const description = typeof s.description === 'string' ? s.description.trim() : '';
+      return {
+        key: s.key,
+        name: s.name,
+        styleType: String(s.style_type ?? 'FILL'),
+        ...(description ? { description } : {})
+      };
+    });
 }
 
 /** Works for both /components and /component_sets envelopes. */
