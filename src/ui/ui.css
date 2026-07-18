@@ -44,6 +44,30 @@ a:focus-visible {
   box-shadow: 0 0 0 2px rgba(204, 255, 0, 0.55);
 }
 
+/* AGU-48: thin themed scrollbars everywhere - a rounded thumb on a
+   transparent track instead of Chromium's default chunky white rail. */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--color-border-strong);
+  border-radius: 8px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-faint);
+}
+
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 .app {
   display: flex;
   flex-direction: column;
