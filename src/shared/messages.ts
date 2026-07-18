@@ -77,7 +77,9 @@ export type PluginToUi =
   /** AGU-39: Recognized/Disengaged classification of the selected frame. */
   | { type: 'parts:running'; frameName: string }
   | { type: 'parts:result'; frameId: string; recognized: PartItem[]; disengaged: PartItem[] }
-  | { type: 'parts:error'; message: string };
+  | { type: 'parts:error'; message: string }
+  /** AGU-53: outcome of drawing redline remarks (or locating a layer). */
+  | { type: 'remarks:result'; ok: boolean; message: string };
 
 /** Messages posted from the iframe UI to the plugin main thread. */
 export type UiToPlugin =
@@ -97,4 +99,14 @@ export type UiToPlugin =
   | { type: 'figma-token:clear' }
   | { type: 'heuristic:consent'; granted: boolean }
   | { type: 'heuristic:retry' }
-  | { type: 'parts:scan'; frameId: string };
+  | { type: 'parts:scan'; frameId: string }
+  /** AGU-53: select + zoom to an issue's layer on the canvas. */
+  | { type: 'issue:locate'; nodeId: string }
+  /** AGU-53: draw redline remarks (label + arrow + annotation) per issue. */
+  | { type: 'remarks:draw'; items: RemarkItem[] };
+
+/** AGU-53: one redline remark - the flagged layer and its guidance note. */
+export interface RemarkItem {
+  nodeId: string;
+  message: string;
+}

@@ -113,6 +113,8 @@ export function App() {
   const [dsCatalog, setDsCatalog] = useState<DsCatalog | null>(null);
   const [dsCatalogError, setDsCatalogError] = useState<{ message: string; hint: string } | null>(null);
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
+  // AGU-53: outcome of the last locate/draw-remarks action on the canvas.
+  const [remarksNotice, setRemarksNotice] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     send({ type: 'settings:get' });
@@ -159,6 +161,10 @@ export function App() {
           setScan({ phase: 'running', frameName: message.frameName });
           setWcag({ phase: 'pending' });
           setHeuristic({ phase: 'idle' });
+          setRemarksNotice(null);
+          break;
+        case 'remarks:result':
+          setRemarksNotice({ ok: message.ok, message: message.message });
           break;
         case 'scan:result':
           setScan({ phase: 'done', frameName: message.frameName, result: message.result });
@@ -310,6 +316,7 @@ export function App() {
             scan={scan}
             wcag={wcag}
             heuristic={heuristic}
+            remarksNotice={remarksNotice}
             openSettings={() => setShowSettings(true)}
             onSelectNew={() => {
               setScan({ phase: 'idle' });
@@ -1121,6 +1128,8 @@ const ISSUE_CATEGORY_LABEL: Record<IssueCategory, string> = {
 interface MergedIssue {
   key: string;
   category: IssueCategory;
+  /** AGU-53: canvas layer behind the issue; absent for screen-level findings. */
+  nodeId?: string;
   title: string;
   chip: string;
   chipTone: 'bad' | 'warn';
@@ -1133,6 +1142,7 @@ function EvaluateStep(props: {
   scan: ScanState;
   wcag: WcagState;
   heuristic: HeuristicState;
+  remarksNotice: { ok: boolean; message: string } | null;
   openSettings: () => void;
   onSelectNew: () => void;
 }) {
@@ -1207,7 +1217,15 @@ function EvaluateStep(props: {
     );
   }
 
-  return <EvaluateReport scan={scan} wcag={wcag} heuristic={heuristic} onSelectNew={props.onSelectNew} />;
+  return (
+    <EvaluateReport
+      scan={scan}
+      wcag={wcag}
+      heuristic={heuristic}
+      remarksNotice={props.remarksNotice}
+      onSelectNew={props.onSelectNew}
+    />
+  );
 }
 
 function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => void }) {
@@ -1330,6 +1348,7 @@ function EvaluateReport(props: {
   scan: Extract<ScanState, { phase: 'done' }>;
   wcag: WcagState;
   heuristic: HeuristicState;
+  remarksNotice: { ok: boolean; message: string } | null;
   onSelectNew: () => void;
 }) {
   const { scan, wcag, heuristic } = props;
@@ -1344,6 +1363,7 @@ function EvaluateReport(props: {
     issues.push({
       key: `c-${violation.nodeId}-${violation.property}-${index}`,
       category: 'consistency',
+      nodeId: violation.nodeId,
       title: violation.nodeName,
       chip: violation.property,
       chipTone: 'bad',
@@ -1359,6 +1379,7 @@ function EvaluateReport(props: {
       issues.push({
         key: `w-${issue.nodeId}-${index}`,
         category: 'accessibility',
+        nodeId: issue.nodeId,
         title: issue.nodeName,
         chip: 'WCAG 2.2',
         chipTone: 'warn',
@@ -1383,6 +1404,23 @@ function EvaluateReport(props: {
   }
 
   const visibleIssues = filter ? issues.filter((issue) => issue.category === filter) : issues;
+
+  // AGU-53: the redline note combines what's wrong with what to do.
+  const remarkMessage = (issue: MergedIssue) => {
+    const head = issue.detail ? `${issue.chip}: ${issue.detail}` : issue.chip;
+    return issue.recommendation ? `${head} — ${issue.recommendation}` : head;
+  };
+  const remarkItems = (list: MergedIssue[]) =>
+    list.flatMap((issue) =>
+      issue.category === 'consistency' && issue.nodeId
+        ? [{ nodeId: issue.nodeId, message: remarkMessage(issue) }]
+        : []
+    );
+  const drawableCount = remarkItems(visibleIssues).length;
+
+  const locate = (issue: MergedIssue) => {
+    if (issue.nodeId) send({ type: 'issue:locate', nodeId: issue.nodeId });
+  };
 
   return (
     <div className="screen">
@@ -1439,6 +1477,27 @@ function EvaluateReport(props: {
             : `${visibleIssues.length} Issues Detected`}
       </p>
 
+      {/* AGU-53: bulk redlines for the consistency findings in view. */}
+      {filter === 'consistency' && drawableCount > 0 && (
+        <div className="remarks-bar">
+          <button
+            className="btn btn-mini"
+            onClick={() => send({ type: 'remarks:draw', items: remarkItems(visibleIssues) })}
+          >
+            Draw all remarks on canvas
+          </button>
+        </div>
+      )}
+      {props.remarksNotice && (
+        <p
+          className={props.remarksNotice.ok ? 'caption center-text' : 'alert alert-bad center-text'}
+          role="status"
+          aria-live="polite"
+        >
+          {props.remarksNotice.message}
+        </p>
+      )}
+
       {visibleIssues.length === 0 ? (
         <p className="alert alert-ok center-text">
           {filter
@@ -1448,13 +1507,37 @@ function EvaluateReport(props: {
       ) : (
         <ul className="issues scroll grow" aria-label="Detected issues">
           {visibleIssues.map((issue) => (
-            <li className="issue" key={issue.key}>
+            <li
+              className={issue.nodeId ? 'issue issue-link' : 'issue'}
+              key={issue.key}
+              role={issue.nodeId ? 'button' : undefined}
+              tabIndex={issue.nodeId ? 0 : undefined}
+              aria-label={issue.nodeId ? `Show ${issue.title} on the canvas` : undefined}
+              onClick={() => locate(issue)}
+              onKeyDown={(event) => {
+                if (issue.nodeId && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault();
+                  locate(issue);
+                }
+              }}
+            >
               <div className="issue-head">
                 <b>{issue.title}</b>
                 <span className={`chip chip-${issue.chipTone}`}>{issue.chip}</span>
               </div>
               {issue.detail && <p className="issue-detail">{issue.detail}</p>}
               {issue.recommendation && <p className="issue-rec">{issue.recommendation}</p>}
+              {issue.category === 'consistency' && issue.nodeId && (
+                <button
+                  className="btn btn-mini issue-draw"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    send({ type: 'remarks:draw', items: remarkItems([issue]) });
+                  }}
+                >
+                  Draw remark
+                </button>
+              )}
             </li>
           ))}
         </ul>
