@@ -111,37 +111,59 @@ export function dedupeVariableTokens(rows: TokenRow[]): TokenRow[] {
   return result;
 }
 
-export interface NameGroup<T> {
-  /** Segment before the first "/"; null for names with no slash. */
-  group: string | null;
-  items: (T & { leafName: string })[];
+export type NamePathRow<T> =
+  | { kind: 'group'; label: string; depth: number }
+  | { kind: 'leaf'; item: T; leafName: string; depth: number };
+
+interface NameTreeNode<T> {
+  /** Ordered entries: a leaf item, or a nested group keyed by its label. */
+  entries: ({ kind: 'leaf'; item: T; leafName: string } | { kind: 'group'; label: string; node: NameTreeNode<T> })[];
+  groupByLabel: Map<string, NameTreeNode<T>>;
 }
 
 /**
- * AGU-44: DS names like "base/primary-selected" repeat their prefix on
- * every row, which is hard to scan as a flat list. Group by the segment
- * before the first "/" so the UI can show it once as a heading; only the
- * first slash splits group from leaf, so deeper segments (e.g.
- * "Mobile/Body/Small Medium") stay intact in the leaf's own name. Order
- * follows each group's first appearance; a name with no slash joins one
- * shared `null` bucket rather than fragmenting into several.
+ * AGU-45: DS names like "Mobile/Label/L" have every "/"-delimited segment
+ * as a level of hierarchy, not just the first - a single-level split still
+ * leaves a residual slash ("Label/L"). Recurse on every segment so no leaf
+ * ever keeps a "/", and flatten the resulting tree (depth-first) into rows
+ * the UI can render as a flat, indented list. A name with no slash is a
+ * plain depth-0 leaf with no group wrapper; same-path items merge into one
+ * section at every level, even when they arrive interleaved with others.
  */
-export function groupByNamePrefix<T extends { name: string }>(items: T[]): NameGroup<T>[] {
-  const order: (string | null)[] = [];
-  const buckets = new Map<string | null, (T & { leafName: string })[]>();
-  for (const item of items) {
-    const slashIndex = item.name.indexOf('/');
-    const group = slashIndex === -1 ? null : item.name.slice(0, slashIndex);
-    const leafName = slashIndex === -1 ? item.name : item.name.slice(slashIndex + 1);
-    let bucket = buckets.get(group);
-    if (!bucket) {
-      bucket = [];
-      buckets.set(group, bucket);
-      order.push(group);
+export function groupByNamePath<T extends { name: string }>(items: T[]): NamePathRow<T>[] {
+  const root: NameTreeNode<T> = { entries: [], groupByLabel: new Map() };
+
+  const insert = (node: NameTreeNode<T>, segments: string[], item: T) => {
+    const [head, ...rest] = segments;
+    if (rest.length === 0) {
+      node.entries.push({ kind: 'leaf', item, leafName: head });
+      return;
     }
-    bucket.push({ ...item, leafName });
-  }
-  return order.map((group) => ({ group, items: buckets.get(group)! }));
+    let child = node.groupByLabel.get(head);
+    if (!child) {
+      child = { entries: [], groupByLabel: new Map() };
+      node.groupByLabel.set(head, child);
+      node.entries.push({ kind: 'group', label: head, node: child });
+    }
+    insert(child, rest, item);
+  };
+
+  for (const item of items) insert(root, item.name.split('/'), item);
+
+  const rows: NamePathRow<T>[] = [];
+  const flatten = (node: NameTreeNode<T>, depth: number) => {
+    for (const entry of node.entries) {
+      if (entry.kind === 'leaf') {
+        rows.push({ kind: 'leaf', item: entry.item, leafName: entry.leafName, depth });
+      } else {
+        rows.push({ kind: 'group', label: entry.label, depth });
+        flatten(entry.node, depth + 1);
+      }
+    }
+  };
+  flatten(root, 0);
+
+  return rows;
 }
 
 interface PaintLike {

@@ -4,7 +4,7 @@ import {
   dedupeVariableTokens,
   effectStyleRow,
   formatVariableValue,
-  groupByNamePrefix,
+  groupByNamePath,
   paintStyleRow,
   rgbToHex,
   textStyleRow,
@@ -161,63 +161,77 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
     });
   });
 
-  // AGU-44: "base/primary-selected" repeated on every row is hard to scan -
-  // group by the segment before the first slash so it's shown once.
-  describe('groupByNamePrefix', () => {
-    test('groups items by the segment before the first slash', () => {
+  // AGU-45: "Mobile/Label/L" left a residual slash ("Label/L") under a
+  // single-level split - group recursively so every segment nests, and
+  // flatten to depth-tagged rows the UI can indent directly.
+  describe('groupByNamePath', () => {
+    test('fully nests multi-segment names - no leaf keeps a slash', () => {
+      const items = [{ name: 'Mobile/Label/L' }, { name: 'Mobile/Label/S' }, { name: 'Mobile/Heading/H1' }];
+      expect(groupByNamePath(items)).toEqual([
+        { kind: 'group', label: 'Mobile', depth: 0 },
+        { kind: 'group', label: 'Label', depth: 1 },
+        { kind: 'leaf', item: { name: 'Mobile/Label/L' }, leafName: 'L', depth: 2 },
+        { kind: 'leaf', item: { name: 'Mobile/Label/S' }, leafName: 'S', depth: 2 },
+        { kind: 'group', label: 'Heading', depth: 1 },
+        { kind: 'leaf', item: { name: 'Mobile/Heading/H1' }, leafName: 'H1', depth: 2 }
+      ]);
+    });
+
+    test('two-segment names still produce exactly one group and one leaf', () => {
+      const items = [{ name: 'base/primary-selected' }, { name: 'base/border' }];
+      expect(groupByNamePath(items)).toEqual([
+        { kind: 'group', label: 'base', depth: 0 },
+        { kind: 'leaf', item: { name: 'base/primary-selected' }, leafName: 'primary-selected', depth: 1 },
+        { kind: 'leaf', item: { name: 'base/border' }, leafName: 'border', depth: 1 }
+      ]);
+    });
+
+    test('names without a slash render as plain depth-0 leaves, no group wrapper', () => {
+      expect(groupByNamePath([{ name: 'Solo' }])).toEqual([
+        { kind: 'leaf', item: { name: 'Solo' }, leafName: 'Solo', depth: 0 }
+      ]);
+    });
+
+    test('a group and a flat leaf can sit side by side at the root, in encounter order', () => {
+      const items = [{ name: 'Solo' }, { name: 'base/border' }];
+      expect(groupByNamePath(items).map((r) => (r.kind === 'group' ? r.label : r.leafName))).toEqual([
+        'Solo',
+        'base',
+        'border'
+      ]);
+    });
+
+    test('same-path items merge into one section at every level, even when interleaved', () => {
       const items = [
-        { name: 'base/primary-selected' },
-        { name: 'base/border' },
-        { name: 'accent/success' }
+        { name: 'Mobile/Label/L' },
+        { name: 'Mobile/Heading/H1' },
+        { name: 'Mobile/Label/S' }
       ];
-      expect(groupByNamePrefix(items)).toEqual([
-        {
-          group: 'base',
-          items: [
-            { name: 'base/primary-selected', leafName: 'primary-selected' },
-            { name: 'base/border', leafName: 'border' }
-          ]
-        },
-        { group: 'accent', items: [{ name: 'accent/success', leafName: 'success' }] }
+      const rows = groupByNamePath(items);
+      // Exactly one "Mobile" group and one "Label" subgroup, not two of either.
+      expect(rows.filter((r) => r.kind === 'group' && r.label === 'Mobile')).toHaveLength(1);
+      expect(rows.filter((r) => r.kind === 'group' && r.label === 'Label')).toHaveLength(1);
+      // Label's two leaves (L, S) land together, not split across the interleaving Heading group.
+      const labelIndex = rows.findIndex((r) => r.kind === 'group' && r.label === 'Label');
+      const headingIndex = rows.findIndex((r) => r.kind === 'group' && r.label === 'Heading');
+      expect(rows.slice(labelIndex + 1, headingIndex).map((r) => (r.kind === 'leaf' ? r.leafName : null))).toEqual([
+        'L',
+        'S'
       ]);
     });
 
-    test('items without a slash form one ungrouped bucket', () => {
-      const items = [{ name: 'Solo' }, { name: 'base/border' }, { name: 'AlsoSolo' }];
-      expect(groupByNamePrefix(items)).toEqual([
-        {
-          group: null,
-          items: [
-            { name: 'Solo', leafName: 'Solo' },
-            { name: 'AlsoSolo', leafName: 'AlsoSolo' }
-          ]
-        },
-        { group: 'base', items: [{ name: 'base/border', leafName: 'border' }] }
-      ]);
+    test('preserves extra fields on each leaf item alongside leafName', () => {
+      const rows = groupByNamePath([{ name: 'base/border', value: '#283037' }]);
+      expect(rows[1]).toEqual({
+        kind: 'leaf',
+        item: { name: 'base/border', value: '#283037' },
+        leafName: 'border',
+        depth: 1
+      });
     });
 
-    test('only the first slash splits group from leaf - deeper segments stay in the leaf', () => {
-      expect(groupByNamePrefix([{ name: 'Mobile/Body/Small Medium' }])).toEqual([
-        { group: 'Mobile', items: [{ name: 'Mobile/Body/Small Medium', leafName: 'Body/Small Medium' }] }
-      ]);
-    });
-
-    test('interleaved items for the same group still merge into one section', () => {
-      const items = [{ name: 'base/a' }, { name: 'accent/x' }, { name: 'base/b' }];
-      const grouped = groupByNamePrefix(items);
-      expect(grouped.map((g) => g.group)).toEqual(['base', 'accent']);
-      expect(grouped[0].items.map((i) => i.leafName)).toEqual(['a', 'b']);
-    });
-
-    test('preserves extra fields on each item alongside leafName', () => {
-      const grouped = groupByNamePrefix([{ name: 'base/border', value: '#283037' }]);
-      expect(grouped).toEqual([
-        { group: 'base', items: [{ name: 'base/border', value: '#283037', leafName: 'border' }] }
-      ]);
-    });
-
-    test('empty input yields no groups', () => {
-      expect(groupByNamePrefix([])).toEqual([]);
+    test('empty input yields no rows', () => {
+      expect(groupByNamePath([])).toEqual([]);
     });
   });
 

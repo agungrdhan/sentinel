@@ -669,10 +669,13 @@ a:focus-visible {
   border-bottom: 1px solid var(--color-border);
 }
 
-/* AGU-44: one heading per name-prefix group (e.g. "base") instead of
-   repeating it on every row. */
+/* AGU-45: one heading per name-path segment (e.g. "Mobile" then "Label")
+   instead of repeating the full path on every row. Left padding is set
+   inline per row (depth * 14px) so arbitrarily deep paths indent correctly;
+   this only carries the vertical rhythm. */
 .tgroup-label {
-  padding: var(--space-3) var(--space-3) 4px;
+  padding-top: var(--space-2);
+  padding-bottom: 4px;
   font-family: var(--font-display);
   font-size: var(--text-xs);
   font-weight: var(--weight-semibold);
@@ -681,12 +684,13 @@ a:focus-visible {
   letter-spacing: var(--tracking-caps);
 }
 
-.tgroup:first-child .tgroup-label {
-  padding-top: 4px;
+/* Top-level groups get extra breathing room from the previous section. */
+.tgroup-label.top {
+  padding-top: var(--space-5);
 }
 
-.tgroup-rows {
-  list-style: none;
+.table > .tgroup-label:first-child {
+  padding-top: 4px;
 }
 
 .tname {

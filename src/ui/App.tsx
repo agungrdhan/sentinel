@@ -19,7 +19,7 @@ import type { HeuristicEvaluation } from '../core/heuristics';
 import {
   dedupeVariableTokens,
   formatVariableValue,
-  groupByNamePrefix,
+  groupByNamePath,
   variableTypeLabel,
   type ComponentRow,
   type TokenRow
@@ -774,57 +774,65 @@ function InspectStep(props: {
         <span>Name</span>
         <span>Value</span>
       </div>
+      {/* AGU-45: every "/"-delimited segment nests as its own level (not
+          just the first) - group headings and leaf rows indent by depth,
+          and top-level groups get extra breathing room between sections. */}
       {tab === 'tokens' ? (
         tokens.length === 0 ? (
           <p className="alert alert-bad">No tokens found in the connected design system or local styles.</p>
         ) : (
           <ul className="table scroll" aria-label="Design tokens">
-            {/* AGU-44: group by the "base/" prefix so it's shown once, not per row. */}
-            {groupByNamePrefix(tokens).map(({ group, items }) => (
-              <li key={group ?? ' '} className="tgroup">
-                {group && <p className="tgroup-label">{group}</p>}
-                <ul className="tgroup-rows">
-                  {items.map((token, index) => (
-                    <li className="trow" key={`${token.name}-${index}`}>
-                      <span className="tname">
-                        {token.leafName}
-                        <span className="ttype">{token.type}</span>
-                      </span>
-                      <span className="tval">
-                        <span
-                          className={token.color ? 'swatch' : 'swatch swatch-empty'}
-                          style={token.color ? { background: token.color } : undefined}
-                          aria-hidden="true"
-                        />
-                        {token.value}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </li>
-            ))}
+            {groupByNamePath(tokens).map((row, index) =>
+              row.kind === 'group' ? (
+                <li
+                  key={`g-${index}`}
+                  className={row.depth === 0 ? 'tgroup-label top' : 'tgroup-label'}
+                  style={{ paddingLeft: 12 + row.depth * 14 }}
+                >
+                  {row.label}
+                </li>
+              ) : (
+                <li className="trow" key={`${row.item.name}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
+                  <span className="tname">
+                    {row.leafName}
+                    <span className="ttype">{row.item.type}</span>
+                  </span>
+                  <span className="tval">
+                    <span
+                      className={row.item.color ? 'swatch' : 'swatch swatch-empty'}
+                      style={row.item.color ? { background: row.item.color } : undefined}
+                      aria-hidden="true"
+                    />
+                    {row.item.value}
+                  </span>
+                </li>
+              )
+            )}
           </ul>
         )
       ) : components.length === 0 ? (
         <p className="alert alert-bad">No components found in the connected design system or on this page.</p>
       ) : (
         <ul className="table scroll" aria-label="Components">
-          {groupByNamePrefix(components).map(({ group, items }) => (
-            <li key={group ?? ' '} className="tgroup">
-              {group && <p className="tgroup-label">{group}</p>}
-              <ul className="tgroup-rows">
-                {items.map((component, index) => (
-                  <li className="trow" key={`${component.key}-${index}`}>
-                    <span className="tname">
-                      {component.leafName}
-                      <span className="ttype">{component.variants ?? 'No variants'}</span>
-                    </span>
-                    <span className="tval">{component.key.slice(0, 8)}</span>
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
+          {groupByNamePath(components).map((row, index) =>
+            row.kind === 'group' ? (
+              <li
+                key={`g-${index}`}
+                className={row.depth === 0 ? 'tgroup-label top' : 'tgroup-label'}
+                style={{ paddingLeft: 12 + row.depth * 14 }}
+              >
+                {row.label}
+              </li>
+            ) : (
+              <li className="trow" key={`${row.item.key}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
+                <span className="tname">
+                  {row.leafName}
+                  <span className="ttype">{row.item.variants ?? 'No variants'}</span>
+                </span>
+                <span className="tval">{row.item.key.slice(0, 8)}</span>
+              </li>
+            )
+          )}
         </ul>
       )}
 
