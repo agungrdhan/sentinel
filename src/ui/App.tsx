@@ -12,6 +12,8 @@ import {
   LayoutGridIcon,
   ListChecksIcon,
   LoaderCircleIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   RefreshCwIcon,
   SettingsIcon
 } from './icons';
@@ -676,7 +678,26 @@ function InspectStep(props: {
   onContinue: () => void;
 }) {
   const [tab, setTab] = useState<'tokens' | 'components'>('tokens');
+  // AGU-46: fullscreen (current window size) reading mode for the table.
+  const [maximized, setMaximized] = useState(false);
+  const zoomRef = useRef<HTMLButtonElement>(null);
+  const wasMaximized = useRef(false);
   const { state } = props;
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMaximized(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [maximized]);
+
+  // Keyboard users keep their place across the mode switch (skip mount).
+  useEffect(() => {
+    if (wasMaximized.current !== maximized) zoomRef.current?.focus();
+    wasMaximized.current = maximized;
+  }, [maximized]);
 
   // AGU-41: real Variables first (what the user actually compares against
   // Figma's own Variables panel), Styles after.
@@ -742,55 +763,96 @@ function InspectStep(props: {
 
   return (
     <div className="screen">
-      <div className="intro">
-        <h1 className="h1">Verify the read</h1>
-        <p className="muted">Here below is what your design system contains:</p>
-        <button className="linklike" onClick={() => send({ type: 'inspection:load' })}>
-          <RefreshCwIcon size={13} />
-          Re-check design system
-        </button>
-      </div>
-
-      {props.dsCatalog?.variablesNotice && (
-        <p className="alert alert-warn" role="status">
-          {props.dsCatalog.variablesNotice.message} <span className="hint">{props.dsCatalog.variablesNotice.hint}</span>
-        </p>
+      {!maximized && (
+        <div className="intro">
+          <h1 className="h1">Verify the read</h1>
+          <p className="muted">Here below is what your design system contains:</p>
+          <button className="linklike" onClick={() => send({ type: 'inspection:load' })}>
+            <RefreshCwIcon size={13} />
+            Re-check design system
+          </button>
+        </div>
       )}
 
-      <div className="tabs" role="tablist">
-        <button
-          role="tab"
-          aria-selected={tab === 'tokens'}
-          className={tab === 'tokens' ? 'tab on' : 'tab'}
-          onClick={() => setTab('tokens')}
-        >
-          <ListChecksIcon size={16} />
-          Tokens · {tokens.length}
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'components'}
-          className={tab === 'components' ? 'tab on' : 'tab'}
-          onClick={() => setTab('components')}
-        >
-          <LayoutGridIcon size={16} />
-          Components · {components.length}
-        </button>
-      </div>
+      {/* AGU-46: maximized, the same section becomes a full-window overlay -
+          tab selection and list state carry over because nothing remounts. */}
+      <div className={maximized ? 'inspect-body max' : 'inspect-body'}>
+        <div className="tabs-row">
+          <div className="tabs" role="tablist">
+            <button
+              role="tab"
+              aria-selected={tab === 'tokens'}
+              className={tab === 'tokens' ? 'tab on' : 'tab'}
+              onClick={() => setTab('tokens')}
+            >
+              <ListChecksIcon size={16} />
+              Tokens · {tokens.length}
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === 'components'}
+              className={tab === 'components' ? 'tab on' : 'tab'}
+              onClick={() => setTab('components')}
+            >
+              <LayoutGridIcon size={16} />
+              Components · {components.length}
+            </button>
+          </div>
+          <button
+            ref={zoomRef}
+            className="table-zoom"
+            aria-label={maximized ? 'Restore table' : 'Maximize table'}
+            onClick={() => setMaximized(!maximized)}
+          >
+            {maximized ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
+          </button>
+        </div>
 
-      <div className="table-head">
-        <span>Name</span>
-        <span>Value</span>
-      </div>
-      {/* AGU-44: every "/"-delimited segment nests as its own level (not
-          just the first) - group headings and leaf rows indent by depth,
-          and top-level groups get extra breathing room between sections. */}
-      {tab === 'tokens' ? (
-        tokens.length === 0 ? (
-          <p className="alert alert-bad">No tokens found in the connected design system or local styles.</p>
+        <div className="table-head">
+          <span>Name</span>
+          <span>Value</span>
+        </div>
+        {/* AGU-44: every "/"-delimited segment nests as its own level (not
+            just the first) - group headings and leaf rows indent by depth,
+            and top-level groups get extra breathing room between sections. */}
+        {tab === 'tokens' ? (
+          tokens.length === 0 ? (
+            <p className="alert alert-bad">No tokens found in the connected design system or local styles.</p>
+          ) : (
+            <ul className="table scroll" aria-label="Design tokens">
+              {groupByNamePath(tokens).map((row, index) =>
+                row.kind === 'group' ? (
+                  <li
+                    key={`g-${index}`}
+                    className={row.depth === 0 ? 'tgroup-label top' : 'tgroup-label'}
+                    style={{ paddingLeft: 12 + row.depth * 14 }}
+                  >
+                    {row.label}
+                  </li>
+                ) : (
+                  <li className="trow" key={`${row.item.name}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
+                    <span className="tname">
+                      {row.leafName}
+                      <span className="ttype">{row.item.type}</span>
+                    </span>
+                    <span className="tval">
+                      <span
+                        className={row.item.color ? 'swatch' : 'swatch swatch-empty'}
+                        style={row.item.color ? { background: row.item.color } : undefined}
+                        aria-hidden="true"
+                      />
+                      {row.item.value}
+                    </span>
+                  </li>
+                )
+              )}
+            </ul>
+          )
+        ) : components.length === 0 ? (
+          <p className="alert alert-bad">No components found in the connected design system or on this page.</p>
         ) : (
-          <ul className="table scroll" aria-label="Design tokens">
-            {groupByNamePath(tokens).map((row, index) =>
+          <ul className="table scroll" aria-label="Components">
+            {groupByNamePath(components).map((row, index) =>
               row.kind === 'group' ? (
                 <li
                   key={`g-${index}`}
@@ -800,56 +862,27 @@ function InspectStep(props: {
                   {row.label}
                 </li>
               ) : (
-                <li className="trow" key={`${row.item.name}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
+                <li className="trow" key={`${row.item.key}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
                   <span className="tname">
                     {row.leafName}
-                    <span className="ttype">{row.item.type}</span>
+                    <span className="ttype">{row.item.variants ?? 'No variants'}</span>
                   </span>
-                  <span className="tval">
-                    <span
-                      className={row.item.color ? 'swatch' : 'swatch swatch-empty'}
-                      style={row.item.color ? { background: row.item.color } : undefined}
-                      aria-hidden="true"
-                    />
-                    {row.item.value}
-                  </span>
+                  <span className="tval">{row.item.key.slice(0, 8)}</span>
                 </li>
               )
             )}
           </ul>
-        )
-      ) : components.length === 0 ? (
-        <p className="alert alert-bad">No components found in the connected design system or on this page.</p>
-      ) : (
-        <ul className="table scroll" aria-label="Components">
-          {groupByNamePath(components).map((row, index) =>
-            row.kind === 'group' ? (
-              <li
-                key={`g-${index}`}
-                className={row.depth === 0 ? 'tgroup-label top' : 'tgroup-label'}
-                style={{ paddingLeft: 12 + row.depth * 14 }}
-              >
-                {row.label}
-              </li>
-            ) : (
-              <li className="trow" key={`${row.item.key}-${index}`} style={{ paddingLeft: 12 + row.depth * 14 }}>
-                <span className="tname">
-                  {row.leafName}
-                  <span className="ttype">{row.item.variants ?? 'No variants'}</span>
-                </span>
-                <span className="tval">{row.item.key.slice(0, 8)}</span>
-              </li>
-            )
-          )}
-        </ul>
-      )}
-
-      <div className="actions">
-        <button className="btn btn-primary" onClick={props.onContinue}>
-          Continue
-          <ArrowRightIcon size={18} />
-        </button>
+        )}
       </div>
+
+      {!maximized && (
+        <div className="actions">
+          <button className="btn btn-primary" onClick={props.onContinue}>
+            Continue
+            <ArrowRightIcon size={18} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

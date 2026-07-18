@@ -208,3 +208,27 @@ export function EyeOffIcon(props: IconProps) {
     </LucideIcon>
   );
 }
+
+/** lucide: maximize-2 */
+export function Maximize2Icon(props: IconProps) {
+  return (
+    <LucideIcon {...props}>
+      <path d="M15 3h6v6" />
+      <path d="m21 3-7 7" />
+      <path d="m3 21 7-7" />
+      <path d="M9 21H3v-6" />
+    </LucideIcon>
+  );
+}
+
+/** lucide: minimize-2 */
+export function Minimize2Icon(props: IconProps) {
+  return (
+    <LucideIcon {...props}>
+      <path d="m14 10 7-7" />
+      <path d="M20 10h-6V4" />
+      <path d="m3 21 7-7" />
+      <path d="M10 20v-6H4" />
+    </LucideIcon>
+  );
+}
