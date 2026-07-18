@@ -649,47 +649,29 @@ a:focus-visible {
 /* AGU-46: normal mode is a plain column inside .screen; maximized it
    becomes a full-window overlay (the window's own size - no resize),
    covering the step rail and intro so the table gets all 1250x889. */
+/* The opaque background matters during the FLIP grow/shrink (the section
+   passes over the intro and Continue) as well as in the fixed overlay. */
 .inspect-body {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
-  animation: inspect-restore 180ms ease-out;
+  background: var(--color-bg);
 }
 
 .inspect-body.max {
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: var(--color-bg);
   padding: var(--space-6) var(--space-10) var(--space-8);
-  animation: inspect-max 200ms ease-out;
 }
 
-/* Different animation-name per mode restarts the animation on every class
-   flip, giving both maximize and restore a light grow/settle without any
-   JS-managed transition state. */
-@keyframes inspect-max {
-  from {
-    opacity: 0.4;
-    transform: scale(0.97);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes inspect-restore {
-  from {
-    opacity: 0.4;
-    transform: scale(1.02);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+/* AGU-46: the Inspect step locks page scroll - the token table is the only
+   scroll region, so Continue can never be pushed out of view (and the FLIP
+   transform can't spawn a transient window scrollbar). */
+.body-lock {
+  overflow: hidden;
 }
 
 .tab {
@@ -737,6 +719,8 @@ a:focus-visible {
 
 .scroll {
   overflow-y: auto;
+  /* Reaching the list's end must not hand the wheel to the page. */
+  overscroll-behavior: contain;
 }
 
 .trow {
@@ -1073,11 +1057,6 @@ a:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   .spin {
     animation-duration: 2.5s;
-  }
-
-  .inspect-body,
-  .inspect-body.max {
-    animation: none;
   }
 
   .btn,

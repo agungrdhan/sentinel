@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DsCatalog } from '../core/figmarest';
 import {
   ActivityIcon,
@@ -269,7 +269,9 @@ export function App() {
           <SettingsIcon size={24} />
         </button>
       </header>
-      <main className="body">
+      {/* AGU-46: the Inspect step must never page-scroll - only the token
+          table scrolls, keeping Continue anchored and fully visible. */}
+      <main className={step === 'inspect' ? 'body body-lock' : 'body'}>
         {step === 'source' && (
           <SourceStep
             settings={settings}
@@ -681,13 +683,21 @@ function InspectStep(props: {
   // AGU-46: fullscreen (current window size) reading mode for the table.
   const [maximized, setMaximized] = useState(false);
   const zoomRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const wasMaximized = useRef(false);
+  // Rect captured just before a mode switch; the FLIP effect consumes it.
+  const flipFrom = useRef<DOMRect | null>(null);
   const { state } = props;
+
+  const setMode = (next: boolean) => {
+    flipFrom.current = bodyRef.current?.getBoundingClientRect() ?? null;
+    setMaximized(next);
+  };
 
   useEffect(() => {
     if (!maximized) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMaximized(false);
+      if (event.key === 'Escape') setMode(false);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -697,6 +707,32 @@ function InspectStep(props: {
   useEffect(() => {
     if (wasMaximized.current !== maximized) zoomRef.current?.focus();
     wasMaximized.current = maximized;
+  }, [maximized]);
+
+  // FLIP: the section visibly grows from its inline rect into the full
+  // window and shrinks back - the class flip alone would jump (static
+  // position <-> fixed), so animate the delta transform to identity.
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    const first = flipFrom.current;
+    flipFrom.current = null;
+    if (!el || !first) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const last = el.getBoundingClientRect();
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const sx = first.width / last.width;
+    const sy = first.height / last.height;
+    el.style.transformOrigin = 'top left';
+    el.style.zIndex = '40';
+    const animation = el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: 'none' }],
+      { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    );
+    animation.onfinish = () => {
+      el.style.transformOrigin = '';
+      el.style.zIndex = '';
+    };
   }, [maximized]);
 
   // AGU-41: real Variables first (what the user actually compares against
@@ -769,7 +805,7 @@ function InspectStep(props: {
 
       {/* AGU-46: maximized, the same section becomes a full-window overlay -
           tab selection and list state carry over because nothing remounts. */}
-      <div className={maximized ? 'inspect-body max' : 'inspect-body'}>
+      <div ref={bodyRef} className={maximized ? 'inspect-body max' : 'inspect-body'}>
         <div className="tabs-row">
           <div className="tabs" role="tablist">
             <button
@@ -795,7 +831,7 @@ function InspectStep(props: {
             ref={zoomRef}
             className="table-zoom"
             aria-label={maximized ? 'Restore table' : 'Maximize table'}
-            onClick={() => setMaximized(!maximized)}
+            onClick={() => setMode(!maximized)}
           >
             {maximized ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
           </button>
