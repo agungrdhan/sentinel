@@ -4,6 +4,7 @@ import {
   dedupeVariableTokens,
   effectStyleRow,
   formatVariableValue,
+  groupByNamePrefix,
   paintStyleRow,
   rgbToHex,
   textStyleRow,
@@ -157,6 +158,66 @@ describe('inspection rows (FR-02 / AGU-6)', () => {
         { name: 'Teal', type: 'DS color variable', value: '#00BFB3', color: '#00BFB3' }
       ];
       expect(dedupeVariableTokens(rows).map((r) => r.name)).toEqual(['Teal', 'Gold']);
+    });
+  });
+
+  // AGU-44: "base/primary-selected" repeated on every row is hard to scan -
+  // group by the segment before the first slash so it's shown once.
+  describe('groupByNamePrefix', () => {
+    test('groups items by the segment before the first slash', () => {
+      const items = [
+        { name: 'base/primary-selected' },
+        { name: 'base/border' },
+        { name: 'accent/success' }
+      ];
+      expect(groupByNamePrefix(items)).toEqual([
+        {
+          group: 'base',
+          items: [
+            { name: 'base/primary-selected', leafName: 'primary-selected' },
+            { name: 'base/border', leafName: 'border' }
+          ]
+        },
+        { group: 'accent', items: [{ name: 'accent/success', leafName: 'success' }] }
+      ]);
+    });
+
+    test('items without a slash form one ungrouped bucket', () => {
+      const items = [{ name: 'Solo' }, { name: 'base/border' }, { name: 'AlsoSolo' }];
+      expect(groupByNamePrefix(items)).toEqual([
+        {
+          group: null,
+          items: [
+            { name: 'Solo', leafName: 'Solo' },
+            { name: 'AlsoSolo', leafName: 'AlsoSolo' }
+          ]
+        },
+        { group: 'base', items: [{ name: 'base/border', leafName: 'border' }] }
+      ]);
+    });
+
+    test('only the first slash splits group from leaf - deeper segments stay in the leaf', () => {
+      expect(groupByNamePrefix([{ name: 'Mobile/Body/Small Medium' }])).toEqual([
+        { group: 'Mobile', items: [{ name: 'Mobile/Body/Small Medium', leafName: 'Body/Small Medium' }] }
+      ]);
+    });
+
+    test('interleaved items for the same group still merge into one section', () => {
+      const items = [{ name: 'base/a' }, { name: 'accent/x' }, { name: 'base/b' }];
+      const grouped = groupByNamePrefix(items);
+      expect(grouped.map((g) => g.group)).toEqual(['base', 'accent']);
+      expect(grouped[0].items.map((i) => i.leafName)).toEqual(['a', 'b']);
+    });
+
+    test('preserves extra fields on each item alongside leafName', () => {
+      const grouped = groupByNamePrefix([{ name: 'base/border', value: '#283037' }]);
+      expect(grouped).toEqual([
+        { group: 'base', items: [{ name: 'base/border', value: '#283037', leafName: 'border' }] }
+      ]);
+    });
+
+    test('empty input yields no groups', () => {
+      expect(groupByNamePrefix([])).toEqual([]);
     });
   });
 

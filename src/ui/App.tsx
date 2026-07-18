@@ -19,6 +19,7 @@ import type { HeuristicEvaluation } from '../core/heuristics';
 import {
   dedupeVariableTokens,
   formatVariableValue,
+  groupByNamePrefix,
   variableTypeLabel,
   type ComponentRow,
   type TokenRow
@@ -778,20 +779,28 @@ function InspectStep(props: {
           <p className="alert alert-bad">No tokens found in the connected design system or local styles.</p>
         ) : (
           <ul className="table scroll" aria-label="Design tokens">
-            {tokens.map((token, index) => (
-              <li className="trow" key={`${token.name}-${index}`}>
-                <span className="tname">
-                  {token.name}
-                  <span className="ttype">{token.type}</span>
-                </span>
-                <span className="tval">
-                  <span
-                    className={token.color ? 'swatch' : 'swatch swatch-empty'}
-                    style={token.color ? { background: token.color } : undefined}
-                    aria-hidden="true"
-                  />
-                  {token.value}
-                </span>
+            {/* AGU-44: group by the "base/" prefix so it's shown once, not per row. */}
+            {groupByNamePrefix(tokens).map(({ group, items }) => (
+              <li key={group ?? ' '} className="tgroup">
+                {group && <p className="tgroup-label">{group}</p>}
+                <ul className="tgroup-rows">
+                  {items.map((token, index) => (
+                    <li className="trow" key={`${token.name}-${index}`}>
+                      <span className="tname">
+                        {token.leafName}
+                        <span className="ttype">{token.type}</span>
+                      </span>
+                      <span className="tval">
+                        <span
+                          className={token.color ? 'swatch' : 'swatch swatch-empty'}
+                          style={token.color ? { background: token.color } : undefined}
+                          aria-hidden="true"
+                        />
+                        {token.value}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </li>
             ))}
           </ul>
@@ -800,13 +809,20 @@ function InspectStep(props: {
         <p className="alert alert-bad">No components found in the connected design system or on this page.</p>
       ) : (
         <ul className="table scroll" aria-label="Components">
-          {components.map((component, index) => (
-            <li className="trow" key={`${component.key}-${index}`}>
-              <span className="tname">
-                {component.name}
-                <span className="ttype">{component.variants ?? 'No variants'}</span>
-              </span>
-              <span className="tval">{component.key.slice(0, 8)}</span>
+          {groupByNamePrefix(components).map(({ group, items }) => (
+            <li key={group ?? ' '} className="tgroup">
+              {group && <p className="tgroup-label">{group}</p>}
+              <ul className="tgroup-rows">
+                {items.map((component, index) => (
+                  <li className="trow" key={`${component.key}-${index}`}>
+                    <span className="tname">
+                      {component.leafName}
+                      <span className="ttype">{component.variants ?? 'No variants'}</span>
+                    </span>
+                    <span className="tval">{component.key.slice(0, 8)}</span>
+                  </li>
+                ))}
+              </ul>
             </li>
           ))}
         </ul>

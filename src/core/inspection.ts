@@ -111,6 +111,39 @@ export function dedupeVariableTokens(rows: TokenRow[]): TokenRow[] {
   return result;
 }
 
+export interface NameGroup<T> {
+  /** Segment before the first "/"; null for names with no slash. */
+  group: string | null;
+  items: (T & { leafName: string })[];
+}
+
+/**
+ * AGU-44: DS names like "base/primary-selected" repeat their prefix on
+ * every row, which is hard to scan as a flat list. Group by the segment
+ * before the first "/" so the UI can show it once as a heading; only the
+ * first slash splits group from leaf, so deeper segments (e.g.
+ * "Mobile/Body/Small Medium") stay intact in the leaf's own name. Order
+ * follows each group's first appearance; a name with no slash joins one
+ * shared `null` bucket rather than fragmenting into several.
+ */
+export function groupByNamePrefix<T extends { name: string }>(items: T[]): NameGroup<T>[] {
+  const order: (string | null)[] = [];
+  const buckets = new Map<string | null, (T & { leafName: string })[]>();
+  for (const item of items) {
+    const slashIndex = item.name.indexOf('/');
+    const group = slashIndex === -1 ? null : item.name.slice(0, slashIndex);
+    const leafName = slashIndex === -1 ? item.name : item.name.slice(slashIndex + 1);
+    let bucket = buckets.get(group);
+    if (!bucket) {
+      bucket = [];
+      buckets.set(group, bucket);
+      order.push(group);
+    }
+    bucket.push({ ...item, leafName });
+  }
+  return order.map((group) => ({ group, items: buckets.get(group)! }));
+}
+
 interface PaintLike {
   type: string;
   color?: RGBA;

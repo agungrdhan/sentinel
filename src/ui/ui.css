@@ -669,6 +669,26 @@ a:focus-visible {
   border-bottom: 1px solid var(--color-border);
 }
 
+/* AGU-44: one heading per name-prefix group (e.g. "base") instead of
+   repeating it on every row. */
+.tgroup-label {
+  padding: var(--space-3) var(--space-3) 4px;
+  font-family: var(--font-display);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  color: var(--color-faint);
+  text-transform: uppercase;
+  letter-spacing: var(--tracking-caps);
+}
+
+.tgroup:first-child .tgroup-label {
+  padding-top: 4px;
+}
+
+.tgroup-rows {
+  list-style: none;
+}
+
 .tname {
   min-width: 0;
   display: flex;
