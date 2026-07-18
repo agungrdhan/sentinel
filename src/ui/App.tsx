@@ -1109,8 +1109,18 @@ const SEVERITY_LABEL: Record<number, string> = {
   4: 'Critical'
 };
 
+/** AGU-52: which analysis produced an issue - the score chips filter on it. */
+type IssueCategory = 'consistency' | 'accessibility' | 'heuristic';
+
+const ISSUE_CATEGORY_LABEL: Record<IssueCategory, string> = {
+  consistency: 'consistency',
+  accessibility: 'accessibility',
+  heuristic: 'usability heuristic'
+};
+
 interface MergedIssue {
   key: string;
+  category: IssueCategory;
   title: string;
   chip: string;
   chipTone: 'bad' | 'warn';
@@ -1323,11 +1333,17 @@ function EvaluateReport(props: {
   onSelectNew: () => void;
 }) {
   const { scan, wcag, heuristic } = props;
+  // AGU-52: the score chips double as category filters; the active chip
+  // clicked again clears back to all issues.
+  const [filter, setFilter] = useState<IssueCategory | null>(null);
+  const toggleFilter = (category: IssueCategory) =>
+    setFilter((current) => (current === category ? null : category));
 
   const issues: MergedIssue[] = [];
   for (const [index, violation] of scan.result.violations.entries()) {
     issues.push({
       key: `c-${violation.nodeId}-${violation.property}-${index}`,
+      category: 'consistency',
       title: violation.nodeName,
       chip: violation.property,
       chipTone: 'bad',
@@ -1342,6 +1358,7 @@ function EvaluateReport(props: {
     for (const [index, issue] of wcag.result.issues.entries()) {
       issues.push({
         key: `w-${issue.nodeId}-${index}`,
+        category: 'accessibility',
         title: issue.nodeName,
         chip: 'WCAG 2.2',
         chipTone: 'warn',
@@ -1355,6 +1372,7 @@ function EvaluateReport(props: {
       if (item.severity === 0) continue;
       issues.push({
         key: `h-${item.id}`,
+        category: 'heuristic',
         title: `${item.id} · ${item.title}`,
         chip: SEVERITY_LABEL[item.severity] ?? 'Finding',
         chipTone: item.severity >= 3 ? 'bad' : 'warn',
@@ -1364,49 +1382,72 @@ function EvaluateReport(props: {
     }
   }
 
+  const visibleIssues = filter ? issues.filter((issue) => issue.category === filter) : issues;
+
   return (
     <div className="screen">
       <div className="intro">
         <h1 className="h1">Advanced Evaluation</h1>
         <p className="muted">
           Results for “{scan.frameName}”. AI-scored heuristics can vary between runs; the
-          accessibility score covers the design-checkable subset of WCAG 2.2 AA.
+          accessibility score covers the design-checkable subset of WCAG 2.2 AA. Click a score to
+          filter its issues.
         </p>
       </div>
 
-      <div className="score-chips" role="status">
-        <span className="score-chip">
+      <div className="score-chips">
+        <button
+          className={filter === 'consistency' ? 'score-chip on' : 'score-chip'}
+          aria-pressed={filter === 'consistency'}
+          onClick={() => toggleFilter('consistency')}
+        >
           Consistency <b className={scoreBand(scan.result.score)}>{scan.result.score}%</b>
-        </span>
-        <span className="score-chip">
+        </button>
+        <button
+          className={filter === 'accessibility' ? 'score-chip on' : 'score-chip'}
+          aria-pressed={filter === 'accessibility'}
+          onClick={() => toggleFilter('accessibility')}
+        >
           Accessibility{' '}
           {wcag.phase === 'done' ? (
             <b className={scoreBand(wcag.result.score)}>{wcag.result.score}%</b>
           ) : (
             <b>-</b>
           )}
-        </span>
-        <span className="score-chip">
+        </button>
+        <button
+          className={filter === 'heuristic' ? 'score-chip on' : 'score-chip'}
+          aria-pressed={filter === 'heuristic'}
+          onClick={() => toggleFilter('heuristic')}
+        >
           Usability Heuristic{' '}
           {heuristic.phase === 'done' ? (
             <b className={scoreBand(heuristic.evaluation.uhs)}>{heuristic.evaluation.uhs}%</b>
           ) : (
             <b>Skipped</b>
           )}
-        </span>
+        </button>
       </div>
 
-      <p className="h2 center-text">
-        {issues.length === 0 ? 'No issues detected' : `${issues.length} Issues Detected`}
+      <p className="h2 center-text" role="status" aria-live="polite">
+        {visibleIssues.length === 0
+          ? filter
+            ? `No ${ISSUE_CATEGORY_LABEL[filter]} issues detected`
+            : 'No issues detected'
+          : filter
+            ? `${visibleIssues.length} ${ISSUE_CATEGORY_LABEL[filter]} issue${visibleIssues.length === 1 ? '' : 's'} detected`
+            : `${visibleIssues.length} Issues Detected`}
       </p>
 
-      {issues.length === 0 ? (
+      {visibleIssues.length === 0 ? (
         <p className="alert alert-ok center-text">
-          Every checked decision traces to your design system.
+          {filter
+            ? `The ${ISSUE_CATEGORY_LABEL[filter]} check raised nothing on this screen.`
+            : 'Every checked decision traces to your design system.'}
         </p>
       ) : (
         <ul className="issues scroll grow" aria-label="Detected issues">
-          {issues.map((issue) => (
+          {visibleIssues.map((issue) => (
             <li className="issue" key={issue.key}>
               <div className="issue-head">
                 <b>{issue.title}</b>

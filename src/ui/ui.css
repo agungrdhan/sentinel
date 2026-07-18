@@ -997,6 +997,8 @@ a:focus-visible {
   flex-wrap: wrap;
 }
 
+/* AGU-52: the chips are buttons - each filters the issue list to its
+   category; the active one gets the accent ring and re-clicking clears. */
 .score-chip {
   display: inline-flex;
   align-items: center;
@@ -1008,6 +1010,22 @@ a:focus-visible {
   color: var(--color-text-muted);
   font-family: var(--font-display);
   font-size: var(--text-base);
+  transition: background 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.score-chip:hover {
+  background: var(--color-hover);
+  color: var(--color-text);
+}
+
+.score-chip:active {
+  background: var(--color-elevated);
+}
+
+.score-chip.on {
+  border-color: var(--color-accent);
+  color: var(--color-heading);
+  background: var(--color-elevated);
 }
 
 .score-chip b {
