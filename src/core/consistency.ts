@@ -47,7 +47,10 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
 
     const vars = node.boundVariables ?? {};
 
-    if (node.detached) {
+    // AGU-59: the evaluated root is the subject of the scan, not a design
+    // decision inside it - detaching a full-page template instance to make
+    // the screen readable is a workflow step, not a violation.
+    if (node.detached && node !== root) {
       flag(node, 'Detached component', 'Instance was detached from its main component');
     }
 
@@ -93,6 +96,9 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
         ['paddingBottom', 'Padding bottom']
       ];
       for (const [key, label] of spacing) {
+        // AGU-58: spacing "Auto" (space-between) still reports the last
+        // numeric itemSpacing, but the value is inert - not a decision.
+        if (key === 'itemSpacing' && node.primaryAxisAlignItems === 'SPACE_BETWEEN') continue;
         const value = node[key];
         if (typeof value !== 'number' || value <= 0) continue;
         if (vars[key]) pass();

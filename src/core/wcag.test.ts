@@ -64,6 +64,58 @@ describe('WCAG 2.2 checks (FR-06 / AGU-10)', () => {
       expect(result.passedChecks).toBeGreaterThan(0);
     });
 
+    // AGU-63: text often sits ON an overlapping sibling shape (an ellipse
+    // can't have children) - the background must come from the topmost
+    // painted region under the text, not just the ancestor chain.
+    test('text over an overlapping sibling shape is checked against that shape', () => {
+      const TEAL = { r: 0.24, g: 0.76, b: 0.71 };
+      const result = scanWcag(
+        screen(
+          [
+            node({
+              id: '5:1',
+              name: 'Bubble',
+              type: 'ELLIPSE',
+              fills: solid(TEAL),
+              absoluteBox: { x: 100, y: 100, width: 200, height: 120 }
+            }),
+            text({
+              fills: solid(GRAY),
+              absoluteBox: { x: 150, y: 140, width: 100, height: 20 }
+            })
+          ],
+          { fills: solid(BLACK), absoluteBox: { x: 0, y: 0, width: 400, height: 800 } }
+        )
+      );
+      // Gray on teal fails; against the black frame it would have passed.
+      expect(result.issues).toHaveLength(1);
+      expect(result.issues[0]).toMatchObject({ check: 'contrast' });
+    });
+
+    test('text outside any sibling shape falls back to the ancestor background', () => {
+      const TEAL = { r: 0.24, g: 0.76, b: 0.71 };
+      const result = scanWcag(
+        screen(
+          [
+            node({
+              id: '5:2',
+              name: 'Bubble',
+              type: 'ELLIPSE',
+              fills: solid(TEAL),
+              absoluteBox: { x: 100, y: 100, width: 200, height: 120 }
+            }),
+            text({
+              fills: solid(WHITE),
+              absoluteBox: { x: 10, y: 700, width: 100, height: 20 }
+            })
+          ],
+          { fills: solid(BLACK), absoluteBox: { x: 0, y: 0, width: 400, height: 800 } }
+        )
+      );
+      // White on the black frame passes; teal never applies.
+      expect(result.issues).toHaveLength(0);
+    });
+
     test('background comes from the nearest filled ancestor', () => {
       const result = scanWcag(
         screen([
@@ -89,22 +141,46 @@ describe('WCAG 2.2 checks (FR-06 / AGU-10)', () => {
     });
   });
 
+  // AGU-60: two tiers - <24px fails WCAG 2.2 AA (SC 2.5.8) and lowers the
+  // score; 24-43px meets AA but earns a non-scoring advisory pointing at
+  // the 44px best practice (WCAG AAA 2.5.5 / Apple HIG).
   describe('scanWcag: touch targets', () => {
-    test('interactive element under 44×44 is flagged with its measured size', () => {
+    test('interactive element under 24px fails AA and lowers the score', () => {
       const result = scanWcag(
         screen([
-          node({ id: '4:1', name: 'Pay now button', hasReactions: true, width: 120, height: 28 })
+          node({ id: '4:1', name: 'Pay now button', hasReactions: true, width: 120, height: 20 })
         ])
       );
-      expect(result.issues[0]).toMatchObject({ check: 'target-size', measured: '120×28px' });
+      expect(result.issues[0]).toMatchObject({
+        check: 'target-size',
+        measured: '120×20px',
+        required: '24×24px'
+      });
+      expect(result.issues[0].advisory).toBeUndefined();
+      expect(result.issues[0].fix).toContain('2.5.8');
+      expect(result.score).toBeLessThan(100);
+    });
+
+    test('24-43px targets meet AA: advisory only, score untouched', () => {
+      const result = scanWcag(
+        screen([node({ id: '4:2', name: 'Close btn', width: 32, height: 32 })])
+      );
+      expect(result.score).toBe(100);
+      expect(result.issues[0]).toMatchObject({
+        check: 'target-size',
+        advisory: true,
+        measured: '32×32px',
+        required: '44×44px'
+      });
+      expect(result.issues[0].fix).toContain('2.5.5');
     });
 
     test('interactive naming counts as interactive even without reactions', () => {
-      const result = scanWcag(screen([node({ id: '4:2', name: 'Close btn', width: 24, height: 24 })]));
-      expect(result.issues[0]).toMatchObject({ check: 'target-size' });
+      const result = scanWcag(screen([node({ id: '4:5', name: 'Close btn', width: 20, height: 20 })]));
+      expect(result.issues[0]).toMatchObject({ check: 'target-size', required: '24×24px' });
     });
 
-    test('non-interactive small nodes and big targets are not flagged', () => {
+    test('non-interactive small nodes and ≥44px targets are not flagged', () => {
       const result = scanWcag(
         screen([
           node({ id: '4:3', name: 'Divider', width: 300, height: 1 }),

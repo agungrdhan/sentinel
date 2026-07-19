@@ -2,12 +2,12 @@ import type { IngestionInput, IngestionSummary } from './types';
 
 /**
  * FR-01 (AGU-5): summarize what was read from the enabled library and
- * local styles/components. `no-library` drives the guided empty state —
+ * local styles/components. `no-library` drives the guided empty state -
  * the Plugin API cannot enable a library, so the UI must link the user
  * to Figma's own "enable library" step.
  */
 /**
- * AGU-21: user-provided display label for usage-detected libraries — Figma
+ * AGU-21: user-provided display label for usage-detected libraries - Figma
  * exposes no name for variable-less libraries, so the user supplies one.
  */
 export function normalizeLibraryLabel(raw: string): string | null {

@@ -5,7 +5,7 @@ import { MIXED, type ConsistencyResult, type ScannableNode, type Violation } fro
  * REST-read DS catalog. Published keys are stable identifiers, so bound
  * layers get deterministic attributions ("uses AiSound/Button/Primary"),
  * and remote assets from a *different* library are flagged as off-system.
- * Pure logic — the main thread resolves style/component info via the
+ * Pure logic - the main thread resolves style/component info via the
  * Figma API and feeds it in.
  */
 

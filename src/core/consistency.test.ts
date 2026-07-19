@@ -147,15 +147,50 @@ describe('scanConsistency (FR-04 / AGU-8)', () => {
       const result = scanConsistency(frame([], { layoutMode: 'NONE', itemSpacing: 12 }));
       expect(result.totalDecisions).toBe(0);
     });
+
+    // AGU-58: with spacing set to Auto (space-between), Figma still reports
+    // the last numeric itemSpacing even though it isn't applied.
+    test('Auto spacing (space-between) is never flagged as a raw value', () => {
+      const result = scanConsistency(
+        frame([], {
+          layoutMode: 'HORIZONTAL',
+          itemSpacing: 16,
+          primaryAxisAlignItems: 'SPACE_BETWEEN',
+          paddingLeft: 16
+        })
+      );
+      const properties = result.violations.map((v) => v.property);
+      expect(properties).not.toContain('Item spacing');
+      // Padding still applies in Auto mode and stays checked.
+      expect(properties).toContain('Padding left');
+    });
   });
 
   describe('detached components', () => {
-    test('detached instance is flagged', () => {
-      const result = scanConsistency(node({ name: 'Button', type: 'FRAME', detached: true }));
+    test('a detached instance inside the screen is flagged', () => {
+      const result = scanConsistency(
+        frame([node({ name: 'Button', type: 'FRAME', detached: true })])
+      );
       expect(result.violations[0]).toMatchObject({
         nodeName: 'Button',
         property: 'Detached component'
       });
+    });
+
+    // AGU-59: the evaluated root is the subject of the scan, not a design
+    // decision inside it - owners detach full-page template instances just
+    // to make the screen readable, and that must not be flagged.
+    test('the evaluated root frame itself is never flagged as detached', () => {
+      const result = scanConsistency(
+        frame([node({ name: 'Child', type: 'FRAME', detached: true })], {
+          name: 'Edit Account Info',
+          detached: true
+        })
+      );
+      const detachedNames = result.violations
+        .filter((v) => v.property === 'Detached component')
+        .map((v) => v.nodeName);
+      expect(detachedNames).toEqual(['Child']);
     });
   });
 

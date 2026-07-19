@@ -1,6 +1,6 @@
 /**
  * FR-10 (AGU-14) / FR-07 (AGU-11): multi-provider BYO-key adapters.
- * Pure request builders and response parsers — the main thread performs
+ * Pure request builders and response parsers - the main thread performs
  * the actual fetch, so keys travel only to the selected provider over HTTPS.
  */
 
@@ -175,7 +175,7 @@ export function parseEvalText(provider: ProviderId, response: unknown): string |
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
 /**
- * AGU-34: all three providers wrap failures as { error: { message } } —
+ * AGU-34: all three providers wrap failures as { error: { message } } -
  * surface their own explanation instead of discarding it.
  */
 export function parseProviderErrorMessage(response: unknown): string | null {
@@ -243,12 +243,12 @@ export function classifyProviderError(status: number | null): ProviderError {
     return {
       kind: 'bad-request',
       message: 'The provider rejected the request (400).',
-      hint: 'Usually an oversized screen image or unsupported input — the provider’s message above has the specifics.'
+      hint: 'Usually an oversized screen image or unsupported input - the provider’s message above has the specifics.'
     };
   }
   return {
     kind: 'server',
     message: `Provider error (${status}).`,
-    hint: 'This is on the provider side — try again shortly.'
+    hint: 'This is on the provider side - try again shortly.'
   };
 }

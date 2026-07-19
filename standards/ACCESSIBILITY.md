@@ -103,3 +103,29 @@ We regularly review and update:
 - Inclusive language and terminology
 
 Last updated: 2026-02-23
+
+## 11. Design-checkable criteria (for automated evaluation)
+
+The canonical target is **WCAG 2.2 AA**. Automated design evaluation
+enforces the subset that is provable from a static design, with each rule
+attributed to its actual source:
+
+| Check | Scored rule (WCAG 2.2 AA) | Non-scoring advisory |
+| :--- | :--- | :--- |
+| **Text contrast** | ≥ 4.5:1 normal text; ≥ 3:1 large text (≥24px, or ≥18.66px bold) — SC 1.4.3 | — |
+| **Target size** | ≥ 24×24 CSS px — SC 2.5.8 | 24–43px: suggest ≥ 44×44px (WCAG AAA SC 2.5.5 / Apple HIG) |
+| **Text size** | ≥ 12px readability floor (house rule, not a WCAG SC) | — |
+
+Rules of engagement:
+
+- **Never report a compliant design as failing a standard it meets.**
+  Stricter house rules are labeled as best practice and excluded from any
+  score named after a standard.
+- **Hidden layers are never checked** (see `Design-Evaluation-Rules.md`).
+- **The product's own UI holds itself to the 44×44px best-practice bar**,
+  full keyboard operability, visible focus states, and
+  `prefers-reduced-motion` support — stricter than what it requires of
+  evaluated designs.
+
+Last updated: 2026-07-19
+

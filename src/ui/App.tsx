@@ -1,34 +1,64 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { DsCatalog } from '../core/figmarest';
 import {
+  ActivityIcon,
   ArrowLeftIcon,
+  ArrowRightIcon,
+  CheckIcon,
+  CircleMinusIcon,
+  CirclePlusIcon,
+  CircleXIcon,
+  ClipboardIcon,
   EyeIcon,
   EyeOffIcon,
+  LayoutGridIcon,
+  ListChecksIcon,
   LoaderCircleIcon,
+  Maximize2Icon,
+  Minimize2Icon,
   RefreshCwIcon,
   SettingsIcon
 } from './icons';
 import type { HeuristicEvaluation } from '../core/heuristics';
-import type { ComponentRow, TokenRow } from '../core/inspection';
+import {
+  buildTokenSections,
+  catalogStyleValue,
+  dedupeVariableTokens,
+  formatVariableValue,
+  officialLabel,
+  variableTypeLabel,
+  type ComponentRow,
+  type SectionRow,
+  type TokenRow
+} from '../core/inspection';
 import { PROVIDERS, type ProviderId } from '../core/providers';
 import type { ConsistencyResult, IngestionSummary } from '../core/types';
 import type { WcagResult } from '../core/wcag';
 import type {
+  PartItem,
   PluginToUi,
-  ScreenItem,
   SelectionInfo,
   SettingsState,
   UiToPlugin
 } from '../shared/messages';
 
-const ENABLE_LIBRARY_HELP_URL =
-  'https://help.figma.com/hc/en-us/articles/360038743434-Enable-libraries-in-team-files';
-
 const send = (message: UiToPlugin) => parent.postMessage({ pluginMessage: message }, '*');
 
-type Step = 'welcome' | 'source' | 'ds' | 'inspect' | 'select';
+/* AGU-39 (Preps): welcome, then a four-step flow - Source, Inspect,
+   Select, Evaluate - shown in the persistent top step rail. */
+type Step = 'welcome' | 'source' | 'inspect' | 'select' | 'evaluate';
+
+const FLOW: { id: Step; label: string }[] = [
+  { id: 'source', label: 'Source' },
+  { id: 'inspect', label: 'Inspect' },
+  { id: 'select', label: 'Select' },
+  { id: 'evaluate', label: 'Evaluate' }
+];
+
+const FLOW_INDEX: Record<Step, number> = { welcome: -1, source: 0, inspect: 1, select: 2, evaluate: 3 };
 
 type IngestionState =
+  | { phase: 'idle' }
   | { phase: 'loading' }
   | { phase: 'error'; message: string }
   | { phase: 'done'; summary: IngestionSummary; elapsedMs: number };
@@ -39,17 +69,16 @@ type InspectionState =
   | { phase: 'error'; message: string }
   | { phase: 'done'; tokens: TokenRow[]; components: ComponentRow[] };
 
-type ScreensState =
+type PartsState =
   | { phase: 'idle' }
-  | { phase: 'loading' }
+  | { phase: 'running'; frameName: string }
   | { phase: 'error'; message: string }
-  | { phase: 'done'; screens: ScreenItem[] };
+  | { phase: 'done'; frameId: string; recognized: PartItem[]; disengaged: PartItem[] };
 
 type ScanState =
   | { phase: 'idle' }
   | { phase: 'blocked'; message: string }
   | { phase: 'running'; frameName: string }
-  | { phase: 'error'; message: string }
   | { phase: 'done'; frameName: string; result: ConsistencyResult };
 
 type WcagState = { phase: 'pending' } | { phase: 'done'; result: WcagResult };
@@ -67,38 +96,27 @@ type TestState =
   | { phase: 'testing' }
   | { phase: 'done'; ok: boolean; message: string; hint?: string };
 
-const STEP_INDEX: Record<Step, number> = { welcome: 0, source: 1, ds: 2, inspect: 3, select: 4 };
-const TOTAL_STEPS = 5;
-
-/** AGU-36: where "← Back" leads from each step (H3 — user control). */
-const PREVIOUS_STEP: Partial<Record<Step, Step>> = {
-  source: 'welcome',
-  ds: 'source',
-  inspect: 'ds',
-  select: 'inspect'
-};
-
 export function App() {
   // AGU-35: every open starts fresh at the welcome screen (saved
   // credentials persist in clientStorage; only the flow resets).
   const [step, setStep] = useState<Step>('welcome');
   const [showSettings, setShowSettings] = useState(false);
-  const [ingestion, setIngestion] = useState<IngestionState>({ phase: 'loading' });
-  // AGU-16: how many ingestion runs have completed — a repeat means the
-  // user asked for a re-check and deserves explicit "we checked" feedback.
-  const [ingestionRuns, setIngestionRuns] = useState(0);
+  const [ingestion, setIngestion] = useState<IngestionState>({ phase: 'idle' });
   const [inspection, setInspection] = useState<InspectionState>({ phase: 'idle' });
-  const [screens, setScreens] = useState<ScreensState>({ phase: 'idle' });
+  const [parts, setParts] = useState<PartsState>({ phase: 'idle' });
   const [scan, setScan] = useState<ScanState>({ phase: 'idle' });
   const [wcag, setWcag] = useState<WcagState>({ phase: 'pending' });
   const [heuristic, setHeuristic] = useState<HeuristicState>({ phase: 'idle' });
   const [settings, setSettings] = useState<SettingsState | null>(null);
-  const [libraryLabel, setLibraryLabel] = useState<string | null>(null);
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
   const [dsTest, setDsTest] = useState<TestState>({ phase: 'idle' });
+  const [templateTest, setTemplateTest] = useState<TestState>({ phase: 'idle' });
+  const [iconsTest, setIconsTest] = useState<TestState>({ phase: 'idle' });
   const [dsCatalog, setDsCatalog] = useState<DsCatalog | null>(null);
   const [dsCatalogError, setDsCatalogError] = useState<{ message: string; hint: string } | null>(null);
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
+  // AGU-53: outcome of the last locate/draw-remarks action on the canvas.
+  const [remarksNotice, setRemarksNotice] = useState<{ ok: boolean; message: string } | null>(null);
 
   useEffect(() => {
     send({ type: 'settings:get' });
@@ -111,13 +129,9 @@ export function App() {
           break;
         case 'ingestion:result':
           setIngestion({ phase: 'done', summary: message.summary, elapsedMs: message.elapsedMs });
-          setIngestionRuns((runs) => runs + 1);
           break;
         case 'ingestion:error':
           setIngestion({ phase: 'error', message: message.message });
-          break;
-        case 'library-label':
-          setLibraryLabel(message.label);
           break;
         case 'inspection:loading':
           setInspection({ phase: 'loading' });
@@ -128,22 +142,31 @@ export function App() {
         case 'inspection:error':
           setInspection({ phase: 'error', message: message.message });
           break;
-        case 'screens:loading':
-          setScreens({ phase: 'loading' });
-          break;
-        case 'screens:result':
-          setScreens({ phase: 'done', screens: message.screens });
-          break;
-        case 'screens:error':
-          setScreens({ phase: 'error', message: message.message });
-          break;
         case 'selection':
           setSelection(message.selection);
+          break;
+        case 'parts:running':
+          setParts({ phase: 'running', frameName: message.frameName });
+          break;
+        case 'parts:result':
+          setParts({
+            phase: 'done',
+            frameId: message.frameId,
+            recognized: message.recognized,
+            disengaged: message.disengaged
+          });
+          break;
+        case 'parts:error':
+          setParts({ phase: 'error', message: message.message });
           break;
         case 'scan:running':
           setScan({ phase: 'running', frameName: message.frameName });
           setWcag({ phase: 'pending' });
           setHeuristic({ phase: 'idle' });
+          setRemarksNotice(null);
+          break;
+        case 'remarks:result':
+          setRemarksNotice({ ok: message.ok, message: message.message });
           break;
         case 'scan:result':
           setScan({ phase: 'done', frameName: message.frameName, result: message.result });
@@ -168,6 +191,18 @@ export function App() {
           break;
         case 'ds-source:test-result':
           setDsTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
+        case 'template-source:testing':
+          setTemplateTest({ phase: 'testing' });
+          break;
+        case 'template-source:test-result':
+          setTemplateTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
+        case 'icons-source:testing':
+          setIconsTest({ phase: 'testing' });
+          break;
+        case 'icons-source:test-result':
+          setIconsTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
           break;
         case 'ds-catalog:result':
           setDsCatalog(message.catalog);
@@ -197,73 +232,113 @@ export function App() {
     return () => window.removeEventListener('message', onMessage);
   }, []);
 
-  const activeStep = scan.phase === 'running' || scan.phase === 'done' ? TOTAL_STEPS : STEP_INDEX[step];
+  // Select step: the user picks a frame on the canvas; classification runs
+  // automatically for the current pick (H1 - no extra click needed).
+  const lastPartsScanRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (step !== 'select' || !selection.frameId) return;
+    if (parts.phase === 'running') return;
+    if (parts.phase === 'done' && parts.frameId === selection.frameId) return;
+    // After an error, the same frame waits for the explicit Try-again button
+    // (auto-rescanning a failing frame would loop); a newly picked frame scans.
+    if (parts.phase === 'error' && lastPartsScanRef.current === selection.frameId) return;
+    lastPartsScanRef.current = selection.frameId;
+    send({ type: 'parts:scan', frameId: selection.frameId });
+  }, [step, selection.frameId, parts]);
+
+  const scanRunning = scan.phase === 'running';
+
+  const navigateTo = (target: Step) => {
+    if (scanRunning) return; // FR-08: an evaluation in flight blocks navigation.
+    if (target !== 'evaluate' && (scan.phase === 'done' || scan.phase === 'blocked')) {
+      setScan({ phase: 'idle' });
+    }
+    setStep(target);
+  };
+
+  if (showSettings) {
+    return (
+      <Settings
+        settings={settings}
+        test={test}
+        onBack={() => {
+          setTest({ phase: 'idle' });
+          setShowSettings(false);
+        }}
+      />
+    );
+  }
+
+  if (step === 'welcome') {
+    return (
+      <Welcome
+        onOpenSettings={() => setShowSettings(true)}
+        onContinue={() => {
+          send({ type: 'ingestion:retry' });
+          setStep('source');
+        }}
+      />
+    );
+  }
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden="true">
-            S
-          </span>
-          Sentinel
-        </div>
+      <header className="chrome">
+        <StepRail active={step} locked={scanRunning} onNavigate={navigateTo} />
         <button
-          className={showSettings ? 'gear on' : 'gear'}
-          aria-label={showSettings ? 'Close settings' : 'Settings'}
-          aria-pressed={showSettings}
-          onClick={() => setShowSettings((open) => !open)}
+          className="gear"
+          aria-label="Settings"
+          onClick={() => setShowSettings(true)}
         >
-          <SettingsIcon size={18} />
+          <SettingsIcon size={24} />
         </button>
       </header>
-      {!showSettings && step !== 'welcome' && (
-        <nav className="steps" aria-label={`Step ${activeStep} of ${TOTAL_STEPS}`}>
-          {Array.from({ length: TOTAL_STEPS }, (_, i) => i + 1).map((n) => (
-            <span key={n} className={n <= activeStep ? 'dot on' : 'dot'} />
-          ))}
-        </nav>
-      )}
-      <main className="body">
-        {!showSettings &&
-          PREVIOUS_STEP[step] !== undefined &&
-          scan.phase !== 'running' &&
-          scan.phase !== 'done' && (
-            <div className="backbar">
-              <button className="linklike back" onClick={() => setStep(PREVIOUS_STEP[step]!)}>
-                <ArrowLeftIcon size={14} />
-                Back
-              </button>
-            </div>
-          )}
-        {showSettings ? (
-          <Settings
+      {/* AGU-46: the Inspect step must never page-scroll - only the token
+          table scrolls, keeping Continue anchored and fully visible. */}
+      <main className={step === 'inspect' ? 'body body-lock' : 'body'}>
+        {step === 'source' && (
+          <SourceStep
             settings={settings}
-            test={test}
-            onBack={() => {
-              setTest({ phase: 'idle' });
-              setShowSettings(false);
-            }}
-          />
-        ) : (
-          <Router
-            step={step}
-            setStep={setStep}
+            test={dsTest}
+            templateTest={templateTest}
+            iconsTest={iconsTest}
             ingestion={ingestion}
-            inspection={inspection}
-            screens={screens}
-            scan={scan}
-            setScan={setScan}
-            wcag={wcag}
-            heuristic={heuristic}
-            selection={selection}
-            rechecked={ingestionRuns > 1}
-            libraryLabel={libraryLabel}
             dsCatalog={dsCatalog}
             dsCatalogError={dsCatalogError}
-            settings={settings}
-            dsTest={dsTest}
+            onContinue={() => {
+              setStep('inspect');
+              send({ type: 'inspection:load' });
+            }}
+          />
+        )}
+        {step === 'inspect' && (
+          <InspectStep state={inspection} dsCatalog={dsCatalog} onContinue={() => setStep('select')} />
+        )}
+        {step === 'select' && (
+          <SelectStep
+            selection={selection}
+            parts={parts}
+            onRescan={() => {
+              if (selection.frameId) send({ type: 'parts:scan', frameId: selection.frameId });
+            }}
+            onContinue={() => {
+              setStep('evaluate');
+              send({ type: 'scan:run' });
+            }}
+          />
+        )}
+        {step === 'evaluate' && (
+          <EvaluateStep
+            scan={scan}
+            wcag={wcag}
+            heuristic={heuristic}
+            remarksNotice={remarksNotice}
             openSettings={() => setShowSettings(true)}
+            onSelectNew={() => {
+              setScan({ phase: 'idle' });
+              setParts({ phase: 'idle' });
+              setStep('select');
+            }}
           />
         )}
       </main>
@@ -271,434 +346,493 @@ export function App() {
   );
 }
 
-function Router(props: {
-  step: Step;
-  setStep: (step: Step) => void;
-  ingestion: IngestionState;
-  inspection: InspectionState;
-  screens: ScreensState;
-  scan: ScanState;
-  setScan: (state: ScanState) => void;
-  wcag: WcagState;
-  heuristic: HeuristicState;
-  selection: SelectionInfo;
-  rechecked: boolean;
-  libraryLabel: string | null;
-  dsCatalog: DsCatalog | null;
-  dsCatalogError: { message: string; hint: string } | null;
-  settings: SettingsState | null;
-  dsTest: TestState;
-  openSettings: () => void;
-}) {
-  const { step, setStep, ingestion, inspection, screens, scan, setScan, wcag, heuristic, selection } =
-    props;
-
-  if (step === 'welcome') {
-    return <Welcome onContinue={() => setStep('source')} />;
-  }
-
-  if (step === 'source') {
-    return (
-      <SourceStep
-        settings={props.settings}
-        test={props.dsTest}
-        onContinue={() => {
-          setStep('ds');
-          send({ type: 'ingestion:retry' });
-        }}
-      />
-    );
-  }
-
-  if (ingestion.phase === 'loading') {
-    return (
-      <div className="center" role="status" aria-live="polite">
-        <div className="spinner" aria-hidden="true" />
-        <p className="h">Reading design system…</p>
-        <p className="muted">Library variables, styles, and components.</p>
+/** The persistent Source · Inspect · Select · Evaluate rail with caret. */
+function StepRail(props: { active: Step; locked: boolean; onNavigate: (target: Step) => void }) {
+  const activeIndex = FLOW_INDEX[props.active];
+  return (
+    <nav className="steps" aria-label={`Step ${activeIndex + 1} of ${FLOW.length}`}>
+      <div className="steps-row">
+        {FLOW.map(({ id, label }, index) => {
+          const state = index === activeIndex ? 'active' : index < activeIndex ? 'done' : 'todo';
+          const clickable = state === 'done' && !props.locked;
+          return (
+            <button
+              key={id}
+              className={`step ${state}`}
+              disabled={!clickable && state !== 'active'}
+              aria-current={state === 'active' ? 'step' : undefined}
+              aria-label={state === 'done' ? `Back to ${label}` : label}
+              onClick={() => {
+                if (clickable) props.onNavigate(id);
+              }}
+            >
+              {label}
+              {state === 'active' && <span className="caret" aria-hidden="true" />}
+            </button>
+          );
+        })}
       </div>
-    );
-  }
+      <div className="rail" aria-hidden="true" />
+    </nav>
+  );
+}
 
-  if (ingestion.phase === 'error') {
-    return (
-      <div className="center" role="alert">
-        <p className="h">Couldn’t read the design system</p>
-        <p className="muted">{ingestion.message}</p>
-        <button className="btn btn-primary mt16" onClick={() => send({ type: 'ingestion:retry' })}>
-          Try again
+/** AGU-35/AGU-39: the upfront page - wordmark left, pitch + checklist right. */
+function Welcome(props: { onContinue: () => void; onOpenSettings: () => void }) {
+  return (
+    <div className="welcome">
+      <p className="wordmark">Preps</p>
+      <button className="gear gear-float" aria-label="Settings" onClick={props.onOpenSettings}>
+        <SettingsIcon size={24} />
+      </button>
+      <div className="welcome-pitch">
+        <p className="welcome-title">Design Compliance Companion</p>
+        <p className="muted">
+          Helping you check any screen against your design system before handoff, one unified
+          readiness report.
+        </p>
+        <ul className="welcome-checks">
+          <li>
+            <span className="checkbox" aria-hidden="true">
+              <CheckIcon size={20} />
+            </span>
+            Design-system consistency scan
+          </li>
+          <li>
+            <span className="checkbox" aria-hidden="true">
+              <CheckIcon size={20} />
+            </span>
+            WCAG 2.2 accessibility checks
+          </li>
+          <li>
+            <span className="checkbox" aria-hidden="true">
+              <CheckIcon size={20} />
+            </span>
+            Intelligent usability heuristics evaluation
+          </li>
+        </ul>
+        <button className="btn btn-primary" onClick={props.onContinue}>
+          Get Started
         </button>
       </div>
-    );
-  }
-
-  // FR-12: a REST-read catalog counts as a detected design system even when
-  // the Plugin-API signals (variables/usage) found nothing.
-  if (ingestion.summary.status === 'no-library' && !props.dsCatalog) {
-    return (
-      <NoLibrary
-        counts={ingestion.summary.counts}
-        rechecked={props.rechecked}
-        onContinueAnyway={() => {
-          setStep('inspect');
-          send({ type: 'inspection:load' });
-        }}
-      />
-    );
-  }
-
-  if (scan.phase === 'running') {
-    return (
-      <div role="status" aria-live="polite">
-        <p className="eyebrow">Evaluating “{scan.frameName}”</p>
-        <p className="h">Running three checks…</p>
-        <div className="card mt12">
-          <div className="prog">
-            <span className="ico ico-run" aria-hidden="true">
-              ▶
-            </span>
-            <div>
-              <b>Consistency</b>
-              <div className="muted">Checking bound tokens and styles</div>
-            </div>
-          </div>
-          <div className="prog">
-            <span className="ico ico-wait" aria-hidden="true">
-              2
-            </span>
-            <div>
-              <b>Accessibility</b>
-              <div className="muted">Contrast, target size, text size</div>
-            </div>
-          </div>
-          <div className="prog">
-            <span className="ico ico-wait" aria-hidden="true">
-              3
-            </span>
-            <div>
-              <b>Heuristics (AI)</b>
-              <div className="muted">Queued · via your provider</div>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  if (scan.phase === 'done') {
-    return (
-      <Report
-        frameName={scan.frameName}
-        result={scan.result}
-        wcag={wcag}
-        heuristic={heuristic}
-        openSettings={props.openSettings}
-        onBack={() => {
-          setScan({ phase: 'idle' });
-          setStep('select');
-          send({ type: 'screens:list' });
-        }}
-      />
-    );
-  }
-
-  if (step === 'inspect') {
-    return (
-      <Inspection
-        state={inspection}
-        dsCatalog={props.dsCatalog}
-        onContinue={() => {
-          setStep('select');
-          send({ type: 'screens:list' });
-        }}
-      />
-    );
-  }
-
-  if (step === 'select') {
-    return <ScreenPicker state={screens} selection={selection} scan={scan} setScan={setScan} />;
-  }
-
-  return (
-    <DesignSystem
-      summary={ingestion.summary}
-      elapsedMs={ingestion.elapsedMs}
-      libraryLabel={props.libraryLabel}
-      dsCatalog={props.dsCatalog}
-      dsCatalogError={props.dsCatalogError}
-      rechecked={props.rechecked}
-      onContinue={() => {
-        setStep('inspect');
-        send({ type: 'inspection:load' });
-      }}
-    />
-  );
-}
-
-function NoLibrary(props: {
-  counts: IngestionSummary['counts'];
-  rechecked: boolean;
-  onContinueAnyway: () => void;
-}) {
-  const [checking, setChecking] = useState(false);
-  const localAssets =
-    props.counts.localPaintStyles +
-    props.counts.localTextStyles +
-    props.counts.localEffectStyles +
-    props.counts.localComponents;
-
-  return (
-    <div className="center">
-      <p className="eyebrow">Step 2 of 5</p>
-      <p className="h">No design-system library detected</p>
-      <p className="muted">
-        Sentinel looks for published variables from an enabled library, or library
-        styles/components already used in this file. A library without published variables is
-        only detectable once its styles or components are placed on this page.
-        {localAssets > 0 && ` (Found ${localAssets} local styles/components — those are covered either way.)`}
-      </p>
-      {props.rechecked && (
-        <p className="alert alert-bad mt12" role="status" aria-live="polite">
-          Re-checked — still nothing detected. In Figma: Assets → Libraries, toggle your design
-          system on for this file, or drop one of its components onto this page, then re-check.
-        </p>
-      )}
-      <a className="btn btn-primary mt16" href={ENABLE_LIBRARY_HELP_URL} target="_blank" rel="noreferrer">
-        How to enable a library
-      </a>
-      <button
-        className="btn btn-ghost mt8"
-        disabled={checking}
-        aria-busy={checking}
-        onClick={() => {
-          setChecking(true);
-          send({ type: 'ingestion:retry' });
-        }}
-      >
-        {checking ? (
-          <>
-            <LoaderCircleIcon className="spin" />
-            Re-checking…
-          </>
-        ) : (
-          'I enabled one — re-check'
-        )}
-      </button>
-      <button className="btn btn-ghost mt8" onClick={props.onContinueAnyway}>
-        Continue anyway →
-      </button>
-      <p className="muted mt8">
-        The consistency and accessibility checks still work — bound styles count as on-system.
-      </p>
-    </div>
-  );
-}
-
-function DesignSystem(props: {
-  summary: IngestionSummary;
-  elapsedMs: number;
-  libraryLabel: string | null;
-  dsCatalog: DsCatalog | null;
-  dsCatalogError: { message: string; hint: string } | null;
-  rechecked: boolean;
-  onContinue: () => void;
-}) {
-  const [checking, setChecking] = useState(false);
-  const { counts } = props.summary;
-  const catalog = props.dsCatalog;
-  return (
-    <div>
-      <p className="eyebrow">Step 2 of 5</p>
-      <p className="h">Design system detected</p>
-      <p className="muted">
-        {catalog
-          ? 'Read directly from your design system file via the Figma API.'
-          : props.summary.detection === 'usage'
-            ? `Library assets are in use in this file (checked in ${(props.elapsedMs / 1000).toFixed(1)}s). This reflects what's placed on the page — removing a library in Manage libraries doesn't remove assets already placed here.`
-            : `Read from your enabled library in ${(props.elapsedMs / 1000).toFixed(1)}s.`}
-      </p>
-
-      {props.dsCatalogError && (
-        <p className="alert alert-bad mt12" role="status">
-          {props.dsCatalogError.message} <span className="hint">{props.dsCatalogError.hint}</span>
-        </p>
-      )}
-
-      {props.rechecked && (
-        <p className="alert alert-ok mt12" role="status" aria-live="polite">
-          ✓ Re-checked just now.
-          {props.summary.detection === 'usage' && !catalog && (
-            <span className="hint">
-              {' '}
-              Library assets are still placed on this page, so detection stands — removing the
-              library from Assets doesn’t remove placed assets. Delete them from the page, or set
-              a design system source in Settings for enablement-accurate status.
-            </span>
-          )}
-        </p>
-      )}
-
-      <dl className="card mt12">
-        {catalog && (
-          <div className="row libname">
-            <dt>
-              <b>{catalog.fileName}</b>
-              <span className="tok-type">Verified via Figma API</span>
-            </dt>
-            <dd>
-              <span className="chip chip-ok">✓ Verified</span>
-            </dd>
-          </div>
-        )}
-        {catalog && (
-          <>
-            <CountRow label="Published styles" value={catalog.styles.length} />
-            <CountRow
-              label="Published components"
-              value={catalog.components.length + catalog.componentSets.length}
-            />
-          </>
-        )}
-        {props.summary.libraryNames.map((libraryName) => (
-          <div className="row libname" key={libraryName}>
-            <dt>
-              <b>{libraryName}</b>
-            </dt>
-            <dd>
-              <span className="chip chip-ok">✓ Enabled</span>
-            </dd>
-          </div>
-        ))}
-        {props.summary.detection === 'usage' && !catalog && <LibraryNameRow label={props.libraryLabel} />}
-        {props.summary.detection === 'variables' && (
-          <CountRow label="Library variable collections" value={counts.libraryCollections} />
-        )}
-        {counts.remoteStylesInUse > 0 && (
-          <CountRow label="Library styles in use" value={counts.remoteStylesInUse} />
-        )}
-        {counts.remoteComponentsInUse > 0 && (
-          <CountRow label="Library components in use" value={counts.remoteComponentsInUse} />
-        )}
-        <CountRow label="Color styles" value={counts.localPaintStyles} />
-        <CountRow label="Text styles" value={counts.localTextStyles} />
-        <CountRow label="Effect styles" value={counts.localEffectStyles} />
-        <CountRow label="Components (this page)" value={counts.localComponents} />
-      </dl>
-
-      <button className="btn btn-primary mt16" onClick={props.onContinue}>
-        Continue →
-      </button>
-      <button
-        className="btn btn-ghost mt8"
-        disabled={checking}
-        aria-busy={checking}
-        onClick={() => {
-          setChecking(true);
-          send({ type: 'ingestion:retry' });
-        }}
-      >
-        {checking ? (
-          <>
-            <LoaderCircleIcon className="spin" />
-            Re-checking…
-          </>
-        ) : (
-          <>
-            <RefreshCwIcon />
-            Re-check design system
-          </>
-        )}
-      </button>
-      <p className="muted mt8 center-text">
-        Changed libraries or the page? Re-check re-reads everything, including a configured
-        Figma API source.
-      </p>
     </div>
   );
 }
 
 /**
- * AGU-21: Figma exposes no name for variable-less libraries, so the user
- * names the detected library once; it persists in the file's plugin data.
+ * AGU-54/AGU-56: a checkbox-revealed complementary file link (template
+ * compilation, icons library). Saved files extend the recognized-component
+ * set during evaluation; they are never read into Inspect.
  */
-function LibraryNameRow(props: { label: string | null }) {
-  const [editing, setEditing] = useState(false);
-  const [draft, setDraft] = useState('');
+function ComplementaryLinkField(props: {
+  id: string;
+  toggleLabel: string;
+  fieldLabel: string;
+  placeholder: string;
+  caption: string;
+  source: { fileKey: string; fileName: string } | null;
+  test: TestState;
+  onSave: (url: string) => void;
+  onClear: () => void;
+}) {
+  const { source, test } = props;
+  const [enabled, setEnabled] = useState(false);
+  const [url, setUrl] = useState('');
+  const [touched, setTouched] = useState(false);
 
-  if (props.label && !editing) {
-    return (
-      <div className="row libname">
-        <dt>
-          <b>{props.label}</b>
-          <span className="tok-type">Named by you — Figma doesn’t expose this library’s name</span>
-        </dt>
-        <dd className="libname-actions">
-          <span className="chip chip-ok">✓ In use</span>
-          <button
-            className="linklike"
-            onClick={() => {
-              setDraft(props.label ?? '');
-              setEditing(true);
-            }}
-          >
-            Rename
-          </button>
-        </dd>
-      </div>
-    );
-  }
+  useEffect(() => {
+    if (source) setEnabled(true);
+  }, [source]);
 
   return (
-    <div className="libname">
-      <div className="row">
-        <dt>
-          <b>Library in use on this page</b>
-          <span className="tok-type">Placed assets — not the Manage-libraries toggle</span>
-        </dt>
-        <dd>
-          <span className="chip chip-ok">✓ In use</span>
-        </dd>
-      </div>
-      <p className="muted mt8">
-        This library publishes no variables, so Figma doesn’t expose its name to plugins. Name it
-        so you and your team can verify the right design system — saved with this file.
-      </p>
-      <div className="input mt8">
+    <>
+      <label className="tmpl-toggle">
         <input
-          aria-label="Library name"
-          placeholder="e.g. DUPLICATED - AiSound - Design System"
-          value={draft}
-          maxLength={60}
-          onChange={(event) => setDraft(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'Enter' && draft.trim()) {
-              send({ type: 'library-label:set', label: draft });
-              setEditing(false);
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => {
+            setEnabled(event.target.checked);
+            if (!event.target.checked && source) {
+              setTouched(true);
+              setUrl('');
+              props.onClear();
             }
           }}
         />
-        <button
-          className="linklike"
-          disabled={!draft.trim()}
-          onClick={() => {
-            send({ type: 'library-label:set', label: draft });
-            setEditing(false);
-          }}
-        >
-          Save
-        </button>
-      </div>
-    </div>
+        {props.toggleLabel}
+      </label>
+      {enabled && (
+        <div className="linkfield">
+          <div className="linkfield-head">
+            <label className="label" htmlFor={props.id}>
+              {props.fieldLabel}
+            </label>
+            <span className={source ? 'chip chip-ok' : 'chip'} role="status">
+              {test.phase === 'testing' ? (
+                <>
+                  <LoaderCircleIcon className="spin" size={14} />
+                  Checking…
+                </>
+              ) : source ? (
+                <>
+                  <CheckIcon size={14} />
+                  Connected
+                </>
+              ) : (
+                'Not connected'
+              )}
+            </span>
+          </div>
+          <div className={source ? 'input input-lg on' : 'input input-lg'}>
+            <input
+              id={props.id}
+              type="text"
+              placeholder={props.placeholder}
+              value={touched || !source ? url : `https://www.figma.com/design/${source.fileKey}`}
+              onChange={(event) => {
+                setTouched(true);
+                setUrl(event.target.value);
+              }}
+              onPaste={(event) => {
+                const pasted = event.clipboardData.getData('text').trim();
+                if (!pasted) return;
+                event.preventDefault();
+                setTouched(true);
+                setUrl(pasted);
+                props.onSave(pasted);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && url.trim()) props.onSave(url.trim());
+              }}
+              autoComplete="off"
+            />
+            {(touched ? url : source) && (
+              <button
+                className="infield"
+                aria-label={`Clear ${props.fieldLabel.toLowerCase()}`}
+                onClick={() => {
+                  setTouched(true);
+                  setUrl('');
+                  if (source) props.onClear();
+                }}
+              >
+                <CircleXIcon size={24} />
+              </button>
+            )}
+          </div>
+          <p className="caption">{props.caption}</p>
+          {test.phase === 'done' && (
+            <p className={test.ok ? 'caption' : 'alert alert-bad'} role="status">
+              {test.message}
+              {!test.ok && test.hint && <span className="hint"> {test.hint}</span>}
+            </p>
+          )}
+        </div>
+      )}
+    </>
   );
 }
 
-function CountRow(props: { label: string; value: number }) {
+/** Source: file link only - the PAT lives in Settings (owner decision). */
+function SourceStep(props: {
+  settings: SettingsState | null;
+  test: TestState;
+  templateTest: TestState;
+  iconsTest: TestState;
+  ingestion: IngestionState;
+  dsCatalog: DsCatalog | null;
+  dsCatalogError: { message: string; hint: string } | null;
+  onContinue: () => void;
+}) {
+  const { test, ingestion, templateTest, iconsTest } = props;
+  const dsSource = props.settings?.dsSource ?? null;
+  const templateSource = props.settings?.templateSource ?? null;
+  const iconsSource = props.settings?.iconsSource ?? null;
+  const [url, setUrl] = useState('');
+  const [touched, setTouched] = useState(false);
+  // AGU-40: shown when the Paste button can't read the clipboard (the plugin
+  // iframe blocks the async clipboard API) - the action must stay perceivable.
+  const [pasteBlocked, setPasteBlocked] = useState(false);
+  // AGU-39: signed S3 thumbnail URLs expire - fall back to the icon chip.
+  const [thumbBroken, setThumbBroken] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const shownUrl =
+    touched || !dsSource ? url : `https://www.figma.com/design/${dsSource.fileKey}`;
+  const connected = dsSource !== null;
+  const testing = test.phase === 'testing';
+
+  const runTest = (candidate: string) => {
+    if (!candidate.trim()) return;
+    send({ type: 'ds-source:save-and-test', url: candidate.trim() });
+  };
+
+  const counts = ingestion.phase === 'done' ? ingestion.summary.counts : null;
+  const noneInUse =
+    counts !== null && counts.remoteStylesInUse === 0 && counts.remoteComponentsInUse === 0;
+  const localStyles = counts
+    ? counts.localPaintStyles + counts.localTextStyles + counts.localEffectStyles
+    : null;
+
   return (
-    <div className="row">
-      <dt className="muted">{props.label}</dt>
-      <dd>
-        <b>{props.value}</b>
-      </dd>
+    <div className="screen">
+      <div className="intro">
+        <h1 className="h1">Design system source</h1>
+        <p className="muted">
+          Read your design system directly via the Figma API - each name and full catalog, your
+          token stays on this device.
+        </p>
+      </div>
+
+      <div className="linkfield">
+        <div className="linkfield-head">
+          <label className="label" htmlFor="ds-url">
+            My design system figma file link
+          </label>
+          <span className={connected ? 'chip chip-ok' : 'chip'} role="status">
+            {testing ? (
+              <>
+                <LoaderCircleIcon className="spin" size={14} />
+                Checking…
+              </>
+            ) : connected ? (
+              <>
+                <CheckIcon size={14} />
+                Connected
+              </>
+            ) : (
+              'Not connected'
+            )}
+          </span>
+        </div>
+        <div className={connected ? 'input input-lg on' : 'input input-lg'}>
+          <input
+            id="ds-url"
+            ref={inputRef}
+            type="text"
+            placeholder="Paste your figma file link here"
+            value={shownUrl}
+            onChange={(event) => {
+              setTouched(true);
+              setPasteBlocked(false);
+              setUrl(event.target.value);
+            }}
+            onPaste={(event) => {
+              // AGU-40: ⌘V is the paste path in the sandboxed iframe - fill
+              // the field and test the connection in one gesture (per mock).
+              const pasted = event.clipboardData.getData('text').trim();
+              if (!pasted) return;
+              event.preventDefault();
+              setTouched(true);
+              setPasteBlocked(false);
+              setUrl(pasted);
+              runTest(pasted);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') runTest(shownUrl);
+            }}
+            autoComplete="off"
+          />
+          {shownUrl ? (
+            <button
+              className="infield"
+              aria-label="Clear link"
+              onClick={() => {
+                setTouched(true);
+                setUrl('');
+                if (dsSource) send({ type: 'ds-source:clear' });
+                inputRef.current?.focus();
+              }}
+            >
+              <CircleXIcon size={24} />
+            </button>
+          ) : (
+            <button
+              className="btn btn-mini"
+              onClick={async () => {
+                try {
+                  const text = await navigator.clipboard.readText();
+                  if (text.trim()) {
+                    setTouched(true);
+                    setPasteBlocked(false);
+                    setUrl(text.trim());
+                    runTest(text);
+                    return;
+                  }
+                } catch {
+                  // AGU-40: the plugin iframe blocks clipboard reads - fall
+                  // through to the visible ⌘V hint instead of failing silently.
+                }
+                setPasteBlocked(true);
+                inputRef.current?.focus();
+              }}
+            >
+              <ClipboardIcon size={16} />
+              Paste
+            </button>
+          )}
+        </div>
+        {pasteBlocked && (
+          <p className="caption paste-hint" role="status" aria-live="polite">
+            Figma blocks plugins from reading the clipboard - the field is focused, just press
+            ⌘V (Ctrl+V on Windows).
+          </p>
+        )}
+        {test.phase === 'done' && !test.ok && (
+          <p className="alert alert-bad" role="alert">
+            {test.message}
+            {test.hint && <span className="hint"> {test.hint}</span>}
+          </p>
+        )}
+        {props.dsCatalogError && (
+          <p className="alert alert-bad" role="alert">
+            {props.dsCatalogError.message} <span className="hint">{props.dsCatalogError.hint}</span>
+          </p>
+        )}
+
+        {/* AGU-54/AGU-56: complementary files - their components are
+            recognized during evaluation, but Inspect reads only the main
+            design system link above. */}
+        <ComplementaryLinkField
+          id="tmpl-url"
+          toggleLabel="Add a template file"
+          fieldLabel="My template file link"
+          placeholder="Paste your template file link here"
+          caption="Screens built from your design system - its components count as recognized, but Inspect reads only the design system link above."
+          source={templateSource}
+          test={templateTest}
+          onSave={(link) => send({ type: 'template-source:save-and-test', url: link })}
+          onClear={() => send({ type: 'template-source:clear' })}
+        />
+        <ComplementaryLinkField
+          id="icons-url"
+          toggleLabel="Add an icons library"
+          fieldLabel="My icons library link"
+          placeholder="Paste your icons library link here"
+          caption="Published icons count as recognized components, but Inspect reads only the design system link above."
+          source={iconsSource}
+          test={iconsTest}
+          onSave={(link) => send({ type: 'icons-source:save-and-test', url: link })}
+          onClear={() => send({ type: 'icons-source:clear' })}
+        />
+      </div>
+
+      <div className="actions">
+        <button
+          className="btn btn-primary"
+          disabled={!connected && !shownUrl.trim()}
+          onClick={() => {
+            if (connected) {
+              props.onContinue();
+            } else {
+              runTest(shownUrl);
+            }
+          }}
+        >
+          {connected ? (
+            <>
+              Continue
+              <ArrowRightIcon size={18} />
+            </>
+          ) : (
+            'Connect'
+          )}
+        </button>
+      </div>
+
+      {connected && (
+        <section className="catalog" aria-label="Detected design system">
+          <div className="catalog-head">
+            <span className="catalog-art" aria-hidden="true">
+              {props.dsCatalog?.thumbnailUrl && !thumbBroken ? (
+                <img
+                  className="catalog-thumb"
+                  src={props.dsCatalog.thumbnailUrl}
+                  alt=""
+                  onError={() => setThumbBroken(true)}
+                />
+              ) : (
+                <LayoutGridIcon size={28} />
+              )}
+            </span>
+            <div>
+              <p className="catalog-name">
+                {props.dsCatalog?.fileName ?? dsSource.fileName}
+                <button
+                  className="linklike refresh"
+                  aria-label="Re-read design system"
+                  disabled={ingestion.phase === 'loading'}
+                  onClick={() => send({ type: 'ingestion:retry' })}
+                >
+                  <RefreshCwIcon size={18} className={ingestion.phase === 'loading' ? 'spin' : undefined} />
+                </button>
+              </p>
+              <p className="caption" role="status" aria-live="polite">
+                {ingestion.phase === 'loading'
+                  ? 'Re-reading…'
+                  : props.dsCatalog
+                    ? `Last update ${new Date(props.dsCatalog.fetchedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`
+                    : 'Verified via Figma API'}
+              </p>
+            </div>
+          </div>
+          <dl className="stats">
+            <div className="stat">
+              <dt>Published styles</dt>
+              <dd>{props.dsCatalog ? props.dsCatalog.styles.length : '-'}</dd>
+            </div>
+            <div className="stat">
+              <dt>Library components in use</dt>
+              <dd>{counts ? counts.remoteComponentsInUse : '-'}</dd>
+            </div>
+            <div className="stat">
+              <dt>Published components</dt>
+              <dd>
+                {props.dsCatalog
+                  ? props.dsCatalog.components.length + props.dsCatalog.componentSets.length
+                  : '-'}
+              </dd>
+            </div>
+            <div className="stat">
+              <dt>Local styles</dt>
+              <dd>{localStyles ?? '-'}</dd>
+            </div>
+            <div className="stat">
+              <dt>Library styles in use</dt>
+              <dd>{counts ? counts.remoteStylesInUse : '-'}</dd>
+            </div>
+            <div className="stat">
+              <dt>Components (this page)</dt>
+              <dd>{counts ? counts.localComponents : '-'}</dd>
+            </div>
+            <div className="stat">
+              <dt>Library variable collections</dt>
+              <dd>{counts ? counts.libraryCollections : '-'}</dd>
+            </div>
+          </dl>
+          {/* AGU-43 diagnostic: which libraries the Plugin API actually sees
+              as publishing variables - names the enabled library by name so
+              a "0 collections despite toggling Assets on" report is provable. */}
+          {ingestion.phase === 'done' && (
+            <p className="caption center-text">
+              {ingestion.summary.libraryNames.length > 0
+                ? `Variable-publishing libraries seen by the plugin: ${ingestion.summary.libraryNames.join(', ')}`
+                : 'The plugin currently sees no variable-publishing libraries enabled in this file.'}
+            </p>
+          )}
+          {noneInUse && (
+            <p className="alert alert-bad" role="status">
+              <CircleXIcon size={14} />
+              No design system components used in this page
+            </p>
+          )}
+          {ingestion.phase === 'error' && (
+            <p className="alert alert-bad" role="alert">
+              {ingestion.message}
+            </p>
+          )}
+        </section>
+      )}
     </div>
   );
 }
@@ -710,22 +844,85 @@ const DS_STYLE_TYPE_LABEL: Record<string, string> = {
   GRID: 'DS grid style'
 };
 
-function Inspection(props: {
+/** Inspect: "Verify the read" - tokens/components pulled from the catalog + file. */
+function InspectStep(props: {
   state: InspectionState;
   dsCatalog: DsCatalog | null;
   onContinue: () => void;
 }) {
   const [tab, setTab] = useState<'tokens' | 'components'>('tokens');
+  // AGU-46: fullscreen (current window size) reading mode for the table.
+  const [maximized, setMaximized] = useState(false);
+  const zoomRef = useRef<HTMLButtonElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const wasMaximized = useRef(false);
+  // Rect captured just before a mode switch; the FLIP effect consumes it.
+  const flipFrom = useRef<DOMRect | null>(null);
   const { state } = props;
 
-  // FR-12: merge the REST catalog (every published style/component) with
-  // the Plugin-API rows.
+  const setMode = (next: boolean) => {
+    flipFrom.current = bodyRef.current?.getBoundingClientRect() ?? null;
+    setMaximized(next);
+  };
+
+  useEffect(() => {
+    if (!maximized) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMode(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [maximized]);
+
+  // Keyboard users keep their place across the mode switch (skip mount).
+  useEffect(() => {
+    if (wasMaximized.current !== maximized) zoomRef.current?.focus();
+    wasMaximized.current = maximized;
+  }, [maximized]);
+
+  // FLIP: the section visibly grows from its inline rect into the full
+  // window and shrinks back - the class flip alone would jump (static
+  // position <-> fixed), so animate the delta transform to identity.
+  useLayoutEffect(() => {
+    const el = bodyRef.current;
+    const first = flipFrom.current;
+    flipFrom.current = null;
+    if (!el || !first) return;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const last = el.getBoundingClientRect();
+    const dx = first.left - last.left;
+    const dy = first.top - last.top;
+    const sx = first.width / last.width;
+    const sy = first.height / last.height;
+    el.style.transformOrigin = 'top left';
+    el.style.zIndex = '40';
+    const animation = el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})` }, { transform: 'none' }],
+      { duration: 240, easing: 'cubic-bezier(0.2, 0, 0, 1)' }
+    );
+    animation.onfinish = () => {
+      el.style.transformOrigin = '';
+      el.style.zIndex = '';
+    };
+  }, [maximized]);
+
+  // AGU-41: real Variables first (what the user actually compares against
+  // Figma's own Variables panel), Styles after.
+  const catalogVariables: TokenRow[] = useMemo(
+    () =>
+      (props.dsCatalog?.variables ?? []).map((variable) => ({
+        name: variable.name,
+        type: variableTypeLabel(variable.resolvedType),
+        ...formatVariableValue(variable.resolvedType, variable.value)
+      })),
+    [props.dsCatalog]
+  );
   const catalogTokens: TokenRow[] = useMemo(
     () =>
       (props.dsCatalog?.styles ?? []).map((style) => ({
         name: style.name,
         type: DS_STYLE_TYPE_LABEL[style.styleType] ?? 'DS style',
-        value: style.key.slice(0, 8)
+        ...catalogStyleValue(style)
       })),
     [props.dsCatalog]
   );
@@ -740,8 +937,8 @@ function Inspection(props: {
   if (state.phase === 'loading' || state.phase === 'idle') {
     return (
       <div className="center" role="status" aria-live="polite">
-        <div className="spinner" aria-hidden="true" />
-        <p className="h">Reading token details…</p>
+        <LoaderCircleIcon className="spin big" size={32} />
+        <p className="h2">Reading token details…</p>
         <p className="muted">Variable values and component variants.</p>
       </div>
     );
@@ -750,201 +947,319 @@ function Inspection(props: {
   if (state.phase === 'error') {
     return (
       <div className="center" role="alert">
-        <p className="h">Couldn’t read token details</p>
+        <p className="h2">Couldn’t read token details</p>
         <p className="muted">{state.message}</p>
-        <button className="btn btn-primary mt16" onClick={() => send({ type: 'inspection:load' })}>
+        <button className="btn btn-primary" onClick={() => send({ type: 'inspection:load' })}>
           Try again
         </button>
       </div>
     );
   }
 
-  const tokens = [...catalogTokens, ...state.tokens];
+  // AGU-41: REST (Enterprise-plan catalog) and an Assets-enabled library
+  // can both surface the same variable at once - collapse repeats by name.
+  const tokens = dedupeVariableTokens([...catalogVariables, ...catalogTokens, ...state.tokens]);
   const components = [...catalogComponents, ...state.components];
 
-  return (
-    <div>
-      <p className="eyebrow">Step 3 of 5</p>
-      <p className="h">Verify the read</p>
-      {props.dsCatalog && (
-        <p className="muted">
-          Includes the full published catalog of “{props.dsCatalog.fileName}” (via Figma API).
-        </p>
-      )}
-      <div className="tabs mt12" role="tablist">
-        <button
-          role="tab"
-          aria-selected={tab === 'tokens'}
-          className={tab === 'tokens' ? 'tab on' : 'tab'}
-          onClick={() => setTab('tokens')}
-        >
-          Tokens · {tokens.length}
-        </button>
-        <button
-          role="tab"
-          aria-selected={tab === 'components'}
-          className={tab === 'components' ? 'tab on' : 'tab'}
-          onClick={() => setTab('components')}
-        >
-          Components · {components.length}
-        </button>
-      </div>
+  // AGU-51: both tabs normalize into one display shape for the section table.
+  const tokenDisplayRows: DisplayRow[] = tokens.map((row) => ({
+    name: row.name,
+    label: officialLabel(row.type),
+    caption: row.type,
+    value: row.value,
+    color: row.color
+  }));
+  // AGU-51 follow-up: no value column on the Components tab.
+  const componentDisplayRows: DisplayRow[] = components.map((component) => ({
+    name: component.name,
+    label: 'Components',
+    caption: component.variants ?? 'No variants'
+  }));
 
-      {tab === 'tokens' ? (
-        tokens.length === 0 ? (
-          <p className="alert alert-bad">No tokens found in the enabled library or local styles.</p>
+  return (
+    <div className="screen">
+      {!maximized && (
+        <div className="intro">
+          <h1 className="h1">Verify the read</h1>
+          <p className="muted">Here below is what your design system contains:</p>
+        </div>
+      )}
+
+      {/* AGU-46: maximized, the same section becomes a full-window overlay -
+          tab selection and list state carry over because nothing remounts. */}
+      <div ref={bodyRef} className={maximized ? 'inspect-body max' : 'inspect-body'}>
+        <div className="tabs-row">
+          <div className="tabs" role="tablist">
+            <button
+              role="tab"
+              aria-selected={tab === 'tokens'}
+              className={tab === 'tokens' ? 'tab on' : 'tab'}
+              onClick={() => setTab('tokens')}
+            >
+              <ListChecksIcon size={16} />
+              Tokens · {tokens.length}
+            </button>
+            <button
+              role="tab"
+              aria-selected={tab === 'components'}
+              className={tab === 'components' ? 'tab on' : 'tab'}
+              onClick={() => setTab('components')}
+            >
+              <LayoutGridIcon size={16} />
+              Components · {components.length}
+            </button>
+          </div>
+          <button
+            ref={zoomRef}
+            className="table-zoom"
+            aria-label={maximized ? 'Restore table' : 'Maximize table'}
+            onClick={() => setMode(!maximized)}
+          >
+            {maximized ? <Minimize2Icon size={18} /> : <Maximize2Icon size={18} />}
+          </button>
+        </div>
+
+        <div className="table-head">
+          <span>Variable Name</span>
+          {tab === 'tokens' && <span>Value</span>}
+        </div>
+        {tab === 'tokens' ? (
+          tokens.length === 0 ? (
+            <p className="alert alert-bad">No tokens found in the connected design system or local styles.</p>
+          ) : (
+            <TokenTable key="tokens" ariaLabel="Design tokens" rows={tokenDisplayRows} />
+          )
+        ) : components.length === 0 ? (
+          <p className="alert alert-bad">No components found in the connected design system or on this page.</p>
         ) : (
-          <ul className="card list scroll" aria-label="Design tokens">
-            {tokens.map((token, index) => (
-              <li className="tok" key={`${token.name}-${index}`}>
-                <span
-                  className={token.color ? 'swatch' : 'swatch swatch-empty'}
-                  style={token.color ? { background: token.color } : undefined}
-                  aria-hidden="true"
-                />
-                <span className="tok-name">
-                  {token.name}
-                  <span className="tok-type">{token.type}</span>
-                </span>
-                <span className="tok-val">{token.value}</span>
-              </li>
-            ))}
-          </ul>
-        )
-      ) : components.length === 0 ? (
-        <p className="alert alert-bad">No components found on this page.</p>
-      ) : (
-        <ul className="card list scroll" aria-label="Components">
-          {components.map((component, index) => (
-            <li className="tok" key={`${component.key}-${index}`}>
-              <span className="tok-name">
-                {component.name}
-                <span className="tok-type">{component.variants ?? 'No variants'}</span>
-              </span>
-              <span className="tok-val">{component.key.slice(0, 8)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
+          <TokenTable key="components" ariaLabel="Components" rows={componentDisplayRows} />
+        )}
+      </div>
 
-      <button className="btn btn-primary mt16" onClick={props.onContinue}>
-        Continue →
-      </button>
+      {!maximized && (
+        <div className="actions">
+          <button className="btn btn-primary" onClick={props.onContinue}>
+            Continue
+            <ArrowRightIcon size={18} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
 
-function ScreenPicker(props: {
-  state: ScreensState;
-  selection: SelectionInfo;
-  scan: ScanState;
-  setScan: (state: ScanState) => void;
-}) {
-  const { state, selection, scan } = props;
+interface DisplayRow {
+  name: string;
+  /** Section heading ("official label") this row belongs to. */
+  label: string;
+  caption: string;
+  /** Absent on rows without a value column (Components tab). */
+  value?: string;
+  color?: string;
+}
 
-  if (state.phase === 'loading' || state.phase === 'idle') {
-    return (
-      <div className="center" role="status" aria-live="polite">
-        <div className="spinner" aria-hidden="true" />
-        <p className="h">Listing frames…</p>
-      </div>
-    );
-  }
+/**
+ * AGU-51 (Figma 92-3452): the Official label / Parent / Child token table.
+ * Child groups collapse/expand; collapse state is keyed by the stable
+ * section path so it survives re-renders within a tab.
+ */
+function TokenTable(props: { ariaLabel: string; rows: DisplayRow[] }) {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  const sections = useMemo(() => buildTokenSections(props.rows, (row) => row.label), [props.rows]);
 
-  if (state.phase === 'error') {
-    return (
-      <div className="center" role="alert">
-        <p className="h">Couldn’t list frames</p>
-        <p className="muted">{state.message}</p>
-        <button className="btn btn-primary mt16" onClick={() => send({ type: 'screens:list' })}>
-          Try again
-        </button>
-      </div>
-    );
-  }
+  const toggle = (path: string) =>
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
 
-  if (state.screens.length === 0) {
-    return (
-      <div className="center">
-        <p className="eyebrow">Step 4 of 5</p>
-        <p className="h">No frames on this page</p>
-        <p className="muted">Add a top-level frame (or section) to this page, then refresh.</p>
-        <button className="btn btn-primary mt16" onClick={() => send({ type: 'screens:list' })}>
-          Refresh
-        </button>
-      </div>
-    );
-  }
+  const rowList = (rows: SectionRow<DisplayRow>[], indented: boolean, key: string) => (
+    <ul className={indented ? 'tgroup indent' : 'tgroup'} key={key}>
+      {rows.map((row, index) => (
+        <li className="trow" key={`${row.item.name}-${index}`}>
+          <span className="tcell tcell-name">
+            {row.leafName}
+            <span className="tcaption">{row.item.caption}</span>
+          </span>
+          {row.item.value !== undefined && (
+            <span className="tcell tcell-value">
+              {row.item.color && (
+                <span className="swatch" style={{ background: row.item.color }} aria-hidden="true" />
+              )}
+              {row.item.value}
+            </span>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
 
   return (
-    <div>
-      <p className="eyebrow">Step 4 of 5</p>
-      <p className="h">Choose a screen</p>
-      <p className="muted">Select a frame to evaluate — picking one here selects it on the canvas too.</p>
-
-      <div className="grid2 mt12" role="listbox" aria-label="Frames on this page">
-        {state.screens.map((screen) => (
-          <Thumb
-            key={screen.id}
-            screen={screen}
-            selected={selection.frameId === screen.id}
-            onSelect={() => send({ type: 'screens:select', id: screen.id })}
-          />
-        ))}
-      </div>
-
-      <button
-        className="btn btn-primary mt16"
-        onClick={() => {
-          if (!selection.frameId) {
-            props.setScan({ phase: 'blocked', message: 'Select a frame to evaluate.' });
-            return;
-          }
-          send({ type: 'scan:run' });
-        }}
-      >
-        {selection.frameName ? `Evaluate “${selection.frameName}”` : 'Evaluate'}
-      </button>
-      {scan.phase === 'blocked' && (
-        <p className="alert alert-bad mt8" role="alert">
-          {scan.message}
-        </p>
-      )}
+    <div className="ttable scroll" aria-label={props.ariaLabel}>
+      {sections.map((section) => (
+        <section className="tsection" key={section.label}>
+          <h2 className="tsection-label">{section.label}</h2>
+          {section.blocks.map((block, index) =>
+            block.kind === 'parent' ? (
+              <p className="tparent" key={`p-${index}`}>
+                {block.label}
+              </p>
+            ) : block.kind === 'rows' ? (
+              rowList(block.rows, false, `r-${index}`)
+            ) : (
+              <div className="tchild" key={block.path}>
+                <button
+                  className="tchild-head"
+                  aria-expanded={!collapsed.has(block.path)}
+                  onClick={() => toggle(block.path)}
+                >
+                  {collapsed.has(block.path) ? <CirclePlusIcon size={16} /> : <CircleMinusIcon size={16} />}
+                  {block.label}
+                </button>
+                {!collapsed.has(block.path) && rowList(block.rows, true, block.path)}
+              </div>
+            )
+          )}
+        </section>
+      ))}
     </div>
   );
 }
 
-function Thumb(props: { screen: ScreenItem; selected: boolean; onSelect: () => void }) {
-  const { screen, selected } = props;
+/** Select: pick a frame on the canvas; parts classify into the two tabs. */
+function SelectStep(props: {
+  selection: SelectionInfo;
+  parts: PartsState;
+  onRescan: () => void;
+  onContinue: () => void;
+}) {
+  const [tab, setTab] = useState<'recognized' | 'disengaged'>('recognized');
+  const { parts, selection } = props;
+  const done = parts.phase === 'done';
+  const list = done ? (tab === 'recognized' ? parts.recognized : parts.disengaged) : [];
 
+  return (
+    <div className="screen">
+      <div className="intro">
+        <h1 className="h1">Choose a screen</h1>
+        <p className="muted">
+          Select a screen from your Figma canvas, <b className="accent">Preps</b> will tell you
+          which components are attached and not attached to the design system.
+        </p>
+      </div>
+
+      <div className="tabs" role="tablist">
+        <button
+          role="tab"
+          aria-selected={tab === 'recognized'}
+          className={tab === 'recognized' ? 'tab on' : 'tab'}
+          onClick={() => setTab('recognized')}
+        >
+          <CheckIcon size={16} />
+          Recognized{done ? ` · ${parts.recognized.length}` : ''}
+        </button>
+        <button
+          role="tab"
+          aria-selected={tab === 'disengaged'}
+          className={tab === 'disengaged' ? 'tab on' : 'tab'}
+          onClick={() => setTab('disengaged')}
+        >
+          <CircleXIcon size={16} />
+          Disengaged{done ? ` · ${parts.disengaged.length}` : ''}
+        </button>
+      </div>
+
+      {!selection.frameId && parts.phase !== 'done' && parts.phase !== 'running' && (
+        <div className="center grow" role="status" aria-live="polite">
+          <p className="muted">
+            Click a top-level frame on your canvas - Preps picks it up automatically.
+          </p>
+        </div>
+      )}
+
+      {parts.phase === 'running' && (
+        <div className="center grow" role="status" aria-live="polite">
+          <LoaderCircleIcon className="spin" size={24} />
+          <p className="muted">Scanning layers</p>
+        </div>
+      )}
+
+      {parts.phase === 'error' && (
+        <div className="center grow" role="alert">
+          <p className="alert alert-bad">{parts.message}</p>
+          <button className="btn btn-secondary" onClick={props.onRescan}>
+            Try again
+          </button>
+        </div>
+      )}
+
+      {done && (
+        <>
+          <p className="caption center-text" role="status" aria-live="polite">
+            {selection.frameName ? `Scanned “${selection.frameName}”` : 'Scanned the selected frame'}
+            {' - pick another frame on the canvas to rescan.'}
+          </p>
+          {list.length === 0 ? (
+            <p className="muted center-text grow">
+              {tab === 'recognized'
+                ? 'No design-system components recognized in this frame.'
+                : 'Nothing disengaged - every part traces to your design system.'}
+            </p>
+          ) : (
+            <ul className="parts scroll grow" aria-label={`${tab} parts`}>
+              {list.map((part) => (
+                <PartTile key={part.nodeId} part={part} />
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+
+      <div className="actions">
+        <button className="btn btn-primary" disabled={!done} onClick={props.onContinue}>
+          Continue to evaluate
+          <ArrowRightIcon size={18} />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+const PART_REASON_LABEL: Record<PartItem['reason'], string> = {
+  'ds-match': 'Design system',
+  'foreign-library': 'Different library',
+  'local-component': 'Local component',
+  unbound: 'No component'
+};
+
+function PartTile(props: { part: PartItem }) {
+  const { part } = props;
   const url = useMemo(
     () =>
-      screen.thumbnail
-        ? URL.createObjectURL(new Blob([new Uint8Array(screen.thumbnail)], { type: 'image/png' }))
+      part.thumbnail
+        ? URL.createObjectURL(new Blob([new Uint8Array(part.thumbnail)], { type: 'image/png' }))
         : null,
-    [screen.thumbnail]
+    [part.thumbnail]
   );
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
+  useEffect(
+    () => () => {
+      if (url) URL.revokeObjectURL(url);
+    },
+    [url]
+  );
 
   return (
-    <button
-      role="option"
-      aria-selected={selected}
-      className={selected ? 'thumb-btn sel' : 'thumb-btn'}
-      onClick={props.onSelect}
-    >
+    <li className="part">
       {url ? (
-        <img className="thumb-img" src={url} alt="" />
+        <img className="part-img" src={url} alt="" />
       ) : (
-        <span className="thumb-img thumb-fallback" aria-hidden="true" />
+        <span className="part-img part-fallback" aria-hidden="true" />
       )}
-      <span className={selected ? 'selname' : 'selname muted'}>
-        {screen.name}
-        {selected && ' ✓'}
-      </span>
-    </button>
+      <span className="part-name">{part.assetName ?? part.nodeName}</span>
+      <span className="part-sub">{PART_REASON_LABEL[part.reason]}</span>
+    </li>
   );
 }
 
@@ -954,7 +1269,6 @@ function scoreBand(score: number): 'ok' | 'warn' | 'bad' {
   return 'bad';
 }
 
-const BAND_LABEL = { ok: 'On system', warn: 'Needs work', bad: 'Off system' } as const;
 const SEVERITY_LABEL: Record<number, string> = {
   1: 'Cosmetic',
   2: 'Minor',
@@ -962,413 +1276,467 @@ const SEVERITY_LABEL: Record<number, string> = {
   4: 'Critical'
 };
 
-function Report(props: {
-  frameName: string;
-  result: ConsistencyResult;
+/** AGU-52: which analysis produced an issue - the score chips filter on it. */
+type IssueCategory = 'consistency' | 'accessibility' | 'heuristic';
+
+const ISSUE_CATEGORY_LABEL: Record<IssueCategory, string> = {
+  consistency: 'consistency',
+  accessibility: 'accessibility',
+  heuristic: 'usability heuristic'
+};
+
+interface MergedIssue {
+  key: string;
+  category: IssueCategory;
+  /** AGU-53: canvas layer behind the issue; absent for screen-level findings. */
+  nodeId?: string;
+  title: string;
+  chip: string;
+  chipTone: 'bad' | 'warn';
+  detail: string | null;
+  recommendation: string | null;
+}
+
+/** Evaluate: progress cards while running, then chips + one merged issue list. */
+function EvaluateStep(props: {
+  scan: ScanState;
   wcag: WcagState;
   heuristic: HeuristicState;
+  remarksNotice: { ok: boolean; message: string } | null;
   openSettings: () => void;
-  onBack: () => void;
+  onSelectNew: () => void;
 }) {
-  const { result, wcag, heuristic } = props;
-  const band = scoreBand(result.score);
+  const { scan, wcag, heuristic } = props;
+
+  if (scan.phase === 'blocked') {
+    return (
+      <div className="center grow" role="alert">
+        <p className="alert alert-bad">{scan.message}</p>
+        <button className="btn btn-secondary" onClick={props.onSelectNew}>
+          <ArrowLeftIcon size={18} />
+          Select a screen
+        </button>
+      </div>
+    );
+  }
+
+  const heuristicSettled =
+    heuristic.phase === 'done' || heuristic.phase === 'skipped' || heuristic.phase === 'error';
+  const allDone = scan.phase === 'done' && wcag.phase === 'done' && heuristicSettled;
+
+  if (!allDone) {
+    return (
+      <div className="screen">
+        <div className="intro">
+          <h1 className="h1">Advanced Evaluation</h1>
+          <p className="muted">
+            Preps is currently running advanced checks, the screen image is sent only to your
+            chosen AI provider, only for the heuristic check.
+          </p>
+        </div>
+        <div className="prog-list" role="status" aria-live="polite">
+          <div className="prog-card">
+            <span className={scan.phase === 'done' ? 'prog-ico done' : 'prog-ico run'} aria-hidden="true">
+              {scan.phase === 'done' ? <CheckIcon size={16} /> : <LoaderCircleIcon className="spin" size={16} />}
+            </span>
+            <div className="prog-copy">
+              <b>Consistency</b>
+              <span className="caption">
+                {scan.phase === 'done'
+                  ? `${scan.result.nodesScanned} layers checked`
+                  : 'Checking bound tokens and styles'}
+              </span>
+            </div>
+            {scan.phase === 'done' && (
+              <span className={`prog-score ${scoreBand(scan.result.score)}`}>{scan.result.score}%</span>
+            )}
+          </div>
+          <div className="prog-card">
+            <span className={wcag.phase === 'done' ? 'prog-ico done' : scan.phase === 'done' ? 'prog-ico run' : 'prog-ico wait'} aria-hidden="true">
+              {wcag.phase === 'done' ? (
+                <CheckIcon size={16} />
+              ) : scan.phase === 'done' ? (
+                <LoaderCircleIcon className="spin" size={16} />
+              ) : (
+                <ActivityIcon size={16} />
+              )}
+            </span>
+            <div className="prog-copy">
+              <b>Accessibility WCAG 2.2</b>
+              <span className="caption">
+                {wcag.phase === 'done' ? `${wcag.result.totalChecks} checks run` : 'Contrast, target size, text size'}
+              </span>
+            </div>
+            {wcag.phase === 'done' && (
+              <span className={`prog-score ${scoreBand(wcag.result.score)}`}>{wcag.result.score}%</span>
+            )}
+          </div>
+          <HeuristicCard heuristic={heuristic} openSettings={props.openSettings} />
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <div>
-      <div className="row">
-        <p className="h">{props.frameName}</p>
-        <span className={`chip chip-${band}`}>{BAND_LABEL[band]}</span>
-      </div>
-
-      <div className="scoretiles mt12">
-        <div className="tile" role="status">
-          <div className={`n ${band}`}>{result.score}%</div>
-          <div className="l">Consistency</div>
-        </div>
-        <div className="tile" role="status">
-          {wcag.phase === 'done' ? (
-            <div className={`n ${scoreBand(wcag.result.score)}`}>{wcag.result.score}%</div>
-          ) : (
-            <div className="n muted-n">—</div>
-          )}
-          <div className="l">Access.</div>
-        </div>
-        <div className="tile" role="status">
-          {heuristic.phase === 'done' ? (
-            <div className={`n ${scoreBand(heuristic.evaluation.uhs)}`}>{heuristic.evaluation.uhs}</div>
-          ) : heuristic.phase === 'skipped' ? (
-            <div className="n muted-n small-n">Skipped</div>
-          ) : (
-            <div className="n muted-n">—</div>
-          )}
-          <div className="l">Heuristics</div>
-        </div>
-      </div>
-
-      <details className="section" open={result.violations.length > 0}>
-        <summary>
-          Consistency <span className="count">{result.violations.length} issues</span>
-        </summary>
-        {result.violations.length === 0 ? (
-          <p className="alert alert-ok">✓ Every design decision is bound to a token or style.</p>
-        ) : (
-          <ul className="issues scroll-tall">
-            {result.violations.map((violation, index) => (
-              <li className="issue" key={`${violation.nodeId}-${violation.property}-${index}`}>
-                <div className="t">
-                  {violation.nodeName}
-                  <span className="chip chip-bad">{violation.property}</span>
-                </div>
-                {violation.detail && <div className="d">{violation.detail}</div>}
-                {violation.recommendation !== undefined && (
-                  <div className="rec">
-                    {violation.recommendation !== null
-                      ? `→ ${violation.recommendation}`
-                      : 'No close match in your design system.'}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {result.attributions && result.attributions.length > 0 && (
-          <details className="section">
-            <summary>
-              Verified design-system usage{' '}
-              <span className="count">{result.attributions.length} layers</span>
-            </summary>
-            <ul className="issues scroll-tall">
-              {result.attributions.map((attribution, index) => (
-                <li className="issue" key={`${attribution.nodeId}-${attribution.property}-${index}`}>
-                  <div className="t">
-                    {attribution.nodeName}
-                    <span className="chip chip-ok">{attribution.property}</span>
-                  </div>
-                  <div className="rec">✓ uses {attribution.assetName}</div>
-                </li>
-              ))}
-            </ul>
-          </details>
-        )}
-      </details>
-
-      <details className="section" open={wcag.phase === 'done' && wcag.result.issues.length > 0}>
-        <summary>
-          Accessibility{' '}
-          <span className="count">
-            {wcag.phase === 'done' ? `${wcag.result.issues.length} issues` : 'running…'}
-          </span>
-        </summary>
-        {wcag.phase !== 'done' ? (
-          <p className="muted">Checking contrast, target sizes, and text sizes…</p>
-        ) : (
-          <>
-            {wcag.result.issues.length === 0 ? (
-              <p className="alert alert-ok">
-                ✓ {wcag.result.passedChecks} checks passed — no issues found.
-              </p>
-            ) : (
-              <ul className="issues scroll-tall">
-                {wcag.result.issues.map((issue, index) => (
-                  <li className="issue" key={`${issue.nodeId}-${issue.check}-${index}`}>
-                    <div className="t">
-                      {issue.nodeName}
-                      <span className="chip chip-warn">WCAG</span>
-                    </div>
-                    {issue.measured && (
-                      <div className="d">
-                        Measured {issue.measured} — needs ≥ {issue.required}.
-                      </div>
-                    )}
-                    <div className="rec">→ {issue.fix}</div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            <p className="muted mt8">
-              This score covers the design-checkable subset of WCAG 2.2 AA — not runtime behaviors
-              like focus order or screen-reader semantics.
-            </p>
-          </>
-        )}
-      </details>
-
-      <details className="section" open>
-        <summary>
-          Heuristics (AI){' '}
-          <span className="count">
-            {heuristic.phase === 'done'
-              ? `UHS ${heuristic.evaluation.uhs}`
-              : heuristic.phase === 'skipped'
-                ? 'skipped'
-                : heuristic.phase === 'error'
-                  ? 'error'
-                  : '…'}
-          </span>
-        </summary>
-        <HeuristicSection heuristic={heuristic} openSettings={props.openSettings} />
-      </details>
-
-      <button className="btn btn-secondary mt16" onClick={props.onBack}>
-        ← Scan another frame
-      </button>
-    </div>
+    <EvaluateReport
+      scan={scan}
+      wcag={wcag}
+      heuristic={heuristic}
+      remarksNotice={props.remarksNotice}
+      onSelectNew={props.onSelectNew}
+    />
   );
 }
 
-function HeuristicSection(props: { heuristic: HeuristicState; openSettings: () => void }) {
+function HeuristicCard(props: { heuristic: HeuristicState; openSettings: () => void }) {
   const { heuristic } = props;
-
   switch (heuristic.phase) {
-    case 'idle':
-    case 'running':
+    case 'consent':
       return (
-        <div className="card" role="status" aria-live="polite">
-          <div className="prog">
-            <span className="ico ico-run" aria-hidden="true">
-              ▶
+        <div className="prog-card tall">
+          <span className="prog-ico wait" aria-hidden="true">
+            <ActivityIcon size={16} />
+          </span>
+          <div className="prog-copy">
+            <b>Usability Heuristic</b>
+            <span className="caption">
+              Preps sends this screen’s image to {heuristic.providerLabel} (your key, over HTTPS) to
+              score Nielsen’s 10 heuristics. Nothing else is sent.
             </span>
-            <div>
-              <b>Evaluating with AI…</b>
-              <div className="muted">Scoring Nielsen’s 10 heuristics from the screen image.</div>
-            </div>
+            <span className="row-gap">
+              <button
+                className="btn btn-mini btn-primary"
+                onClick={() => send({ type: 'heuristic:consent', granted: true })}
+              >
+                Send image & evaluate
+              </button>
+              <button
+                className="btn btn-mini"
+                onClick={() => send({ type: 'heuristic:consent', granted: false })}
+              >
+                Skip
+              </button>
+            </span>
+          </div>
+        </div>
+      );
+    case 'error':
+      return (
+        <div className="prog-card tall" role="alert">
+          <span className="prog-ico bad" aria-hidden="true">
+            <CircleXIcon size={16} />
+          </span>
+          <div className="prog-copy">
+            <b>Usability Heuristic</b>
+            <span className="caption">
+              {heuristic.message} {heuristic.hint}
+            </span>
+            <span className="row-gap">
+              <button className="btn btn-mini" onClick={() => send({ type: 'heuristic:retry' })}>
+                Retry
+              </button>
+            </span>
           </div>
         </div>
       );
     case 'skipped':
       return (
-        <div className="card">
-          <p className="muted">
-            {heuristic.reason === 'not-configured'
-              ? 'AI not configured — the consistency results above are unaffected.'
-              : 'Skipped — the screen image was not sent.'}
-          </p>
-          {heuristic.reason === 'not-configured' ? (
-            <button className="btn btn-secondary mt12" onClick={props.openSettings}>
-              Set up AI provider
-            </button>
-          ) : (
-            <button
-              className="btn btn-secondary mt12"
-              onClick={() => send({ type: 'heuristic:consent', granted: true })}
-            >
-              Send image & evaluate
-            </button>
-          )}
+        <div className="prog-card">
+          <span className="prog-ico wait" aria-hidden="true">
+            <ActivityIcon size={16} />
+          </span>
+          <div className="prog-copy">
+            <b>Usability Heuristic</b>
+            <span className="caption">
+              {heuristic.reason === 'not-configured'
+                ? 'AI not configured - add a provider key in Settings.'
+                : 'Skipped - the screen image was not sent.'}
+            </span>
+            {heuristic.reason === 'not-configured' && (
+              <span className="row-gap">
+                <button className="btn btn-mini" onClick={props.openSettings}>
+                  Set up AI provider
+                </button>
+              </span>
+            )}
+          </div>
         </div>
       );
-    case 'consent':
+    case 'running':
       return (
-        <div className="card">
-          <p className="muted">
-            Sentinel will send this screen’s image to <b>{heuristic.providerLabel}</b> (your key,
-            over HTTPS) to score the heuristics. Nothing else is sent, and only when you evaluate.
-          </p>
-          <button
-            className="btn btn-primary mt12"
-            onClick={() => send({ type: 'heuristic:consent', granted: true })}
-          >
-            Send image & evaluate
-          </button>
-          <button
-            className="btn btn-ghost mt8"
-            onClick={() => send({ type: 'heuristic:consent', granted: false })}
-          >
-            Skip AI evaluation
-          </button>
+        <div className="prog-card">
+          <span className="prog-ico run" aria-hidden="true">
+            <LoaderCircleIcon className="spin" size={16} />
+          </span>
+          <div className="prog-copy">
+            <b>Usability Heuristic</b>
+            <span className="caption">Scoring Nielsen’s 10 heuristics from the screen image</span>
+          </div>
         </div>
       );
-    case 'error':
+    case 'done':
       return (
-        <div className="card" role="alert">
-          <p className="alert alert-bad">{heuristic.message}</p>
-          <p className="muted mt8">{heuristic.hint}</p>
-          <button className="btn btn-secondary mt12" onClick={() => send({ type: 'heuristic:retry' })}>
-            Retry AI evaluation
-          </button>
+        <div className="prog-card">
+          <span className="prog-ico done" aria-hidden="true">
+            <CheckIcon size={16} />
+          </span>
+          <div className="prog-copy">
+            <b>Usability Heuristic</b>
+            <span className="caption">Nielsen’s 10 heuristics scored</span>
+          </div>
+          <span className={`prog-score ${scoreBand(heuristic.evaluation.uhs)}`}>
+            {heuristic.evaluation.uhs}
+          </span>
         </div>
       );
-    case 'done': {
-      const flagged = heuristic.evaluation.heuristics.filter((h) => h.severity > 0);
+    default:
       return (
-        <div>
-          {flagged.length === 0 ? (
-            <p className="alert alert-ok">✓ No heuristic violations found on this screen.</p>
-          ) : (
-            <ul className="issues scroll-tall">
-              {flagged.map((h) => (
-                <li className="issue" key={h.id}>
-                  <div className="t">
-                    {h.id} · {h.title}
-                    <span className={h.severity >= 3 ? 'chip chip-bad' : 'chip chip-warn'}>
-                      {SEVERITY_LABEL[h.severity]}
-                    </span>
-                  </div>
-                  {h.finding && <div className="d">{h.finding}</div>}
-                  {h.recommendation && <div className="rec">→ {h.recommendation}</div>}
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="muted mt8">AI-generated — scores can vary between runs.</p>
+        <div className="prog-card">
+          <span className="prog-ico wait" aria-hidden="true">
+            <ActivityIcon size={16} />
+          </span>
+          <div className="prog-copy">
+            <b>Usability Heuristic</b>
+            <span className="caption">Queued</span>
+          </div>
         </div>
       );
-    }
   }
 }
 
-/** AGU-35: the upfront page — every plugin open starts here. */
-function Welcome(props: { onContinue: () => void }) {
-  return (
-    <div className="center welcome">
-      <span className="logo logo-lg" aria-hidden="true">
-        S
-      </span>
-      <p className="h welcome-title">Sentinel</p>
-      <p className="eyebrow">Design Compliance Companion</p>
-      <p className="muted mt12">
-        Check any screen against your design system before handoff: a deterministic consistency
-        scan, WCAG&nbsp;2.2 accessibility checks, and an AI evaluation of Nielsen’s 10 usability
-        heuristics — one unified readiness report.
-      </p>
-      <button className="btn btn-primary mt16" onClick={props.onContinue}>
-        Continue →
-      </button>
-    </div>
-  );
-}
-
-/** P2 FR-11 / AGU-35: DS file URL + Figma PAT — now step 1 of the flow. */
-function SourceStep(props: {
-  settings: SettingsState | null;
-  test: TestState;
-  onContinue: () => void;
+function EvaluateReport(props: {
+  scan: Extract<ScanState, { phase: 'done' }>;
+  wcag: WcagState;
+  heuristic: HeuristicState;
+  remarksNotice: { ok: boolean; message: string } | null;
+  onSelectNew: () => void;
 }) {
-  const { test } = props;
-  const dsSource = props.settings?.dsSource ?? null;
-  const [url, setUrl] = useState('');
-  const [token, setToken] = useState('');
-  const [reveal, setReveal] = useState(false);
+  const { scan, wcag, heuristic } = props;
+  // AGU-52: the score chips double as category filters; the active chip
+  // clicked again clears back to all issues.
+  const [filter, setFilter] = useState<IssueCategory | null>(null);
+  const toggleFilter = (category: IssueCategory) =>
+    setFilter((current) => (current === category ? null : category));
+
+  const issues: MergedIssue[] = [];
+  for (const [index, violation] of scan.result.violations.entries()) {
+    issues.push({
+      key: `c-${violation.nodeId}-${violation.property}-${index}`,
+      category: 'consistency',
+      nodeId: violation.nodeId,
+      title: violation.nodeName,
+      chip: violation.property,
+      chipTone: 'bad',
+      detail: violation.detail ?? null,
+      recommendation:
+        violation.recommendation !== undefined
+          ? (violation.recommendation ?? 'No close match in your design system.')
+          : null
+    });
+  }
+  if (wcag.phase === 'done') {
+    for (const [index, issue] of wcag.result.issues.entries()) {
+      issues.push({
+        key: `w-${issue.nodeId}-${index}`,
+        category: 'accessibility',
+        nodeId: issue.nodeId,
+        title: issue.nodeName,
+        // AGU-60: advisories meet AA - label them as best practice, not
+        // as WCAG failures.
+        chip: issue.advisory ? 'Best practice' : 'WCAG 2.2',
+        chipTone: 'warn',
+        detail: issue.measured
+          ? issue.advisory
+            ? `Measured ${issue.measured} - meets AA; best practice ≥ ${issue.required}.`
+            : `Measured ${issue.measured} - needs ≥ ${issue.required}.`
+          : null,
+        recommendation: issue.fix
+      });
+    }
+  }
+  if (heuristic.phase === 'done') {
+    for (const item of heuristic.evaluation.heuristics) {
+      if (item.severity === 0) continue;
+      issues.push({
+        key: `h-${item.id}`,
+        category: 'heuristic',
+        title: `${item.id} · ${item.title}`,
+        chip: SEVERITY_LABEL[item.severity] ?? 'Finding',
+        chipTone: item.severity >= 3 ? 'bad' : 'warn',
+        detail: item.finding ?? null,
+        recommendation: item.recommendation ?? null
+      });
+    }
+  }
+
+  const visibleIssues = filter ? issues.filter((issue) => issue.category === filter) : issues;
+
+  // AGU-53/AGU-59: the annotation line pairs what's wrong with a clearly
+  // highlighted suggestion - "… — **Tip:** *Use spacing/4 (4)*".
+  const remarkMessage = (issue: MergedIssue) => {
+    const head = issue.detail ? `${issue.chip}: ${issue.detail}` : issue.chip;
+    return issue.recommendation ? `${head} — **Tip:** *${issue.recommendation}*` : head;
+  };
+  const remarkItems = (list: MergedIssue[]) =>
+    list.flatMap((issue) =>
+      issue.nodeId ? [{ nodeId: issue.nodeId, message: remarkMessage(issue) }] : []
+    );
+  // AGU-62: a layer's annotation always carries ALL of its issues across
+  // categories - annotating from one tab must not erase the other tab's
+  // findings on the same node.
+  const withNodeSiblings = (list: MergedIssue[]) => {
+    const nodeIds = new Set(list.flatMap((issue) => (issue.nodeId ? [issue.nodeId] : [])));
+    return issues.filter((issue) => issue.nodeId && nodeIds.has(issue.nodeId));
+  };
+  const drawableCount = remarkItems(visibleIssues).length;
+
+  const locate = (issue: MergedIssue) => {
+    if (issue.nodeId) send({ type: 'issue:locate', nodeId: issue.nodeId });
+  };
 
   return (
-    <div>
-      <p className="eyebrow">Step 1 of 5</p>
-      <p className="h">Design system source</p>
-      <p className="muted">
-        Read your design system file directly via the Figma API — exact name and full catalog,
-        even when the library publishes no variables. Your token stays on this device.
-      </p>
-
-      {dsSource && (
-        <div className="card mt12">
-          <div className="row">
-            <span>
-              <b>{dsSource.fileName}</b>
-              <span className="tok-type">Verified via Figma API · token {dsSource.maskedToken}</span>
-            </span>
-            <span className="chip chip-ok">✓ Connected</span>
-          </div>
-        </div>
-      )}
-
-      <div className="field">
-        <label className="label" htmlFor="ds-url">
-          Design system file URL
-        </label>
-        <div className="input">
-          <input
-            id="ds-url"
-            type="text"
-            placeholder="https://www.figma.com/design/…"
-            value={url}
-            onChange={(event) => setUrl(event.target.value)}
-            autoComplete="off"
-          />
-        </div>
+    <div className="screen">
+      <div className="intro">
+        <h1 className="h1">Advanced Evaluation</h1>
+        <p className="muted">
+          Results for “{scan.frameName}”. AI-scored heuristics can vary between runs; the
+          accessibility score covers the design-checkable subset of WCAG 2.2 AA. Click a score to
+          filter its issues.
+        </p>
       </div>
 
-      <div className="field">
-        <label className="label" htmlFor="ds-token">
-          Figma personal access token
-        </label>
-        <div className="input">
-          <input
-            id="ds-token"
-            type={reveal ? 'text' : 'password'}
-            placeholder="figd_…"
-            value={token}
-            onChange={(event) => setToken(event.target.value)}
-            autoComplete="off"
-          />
+      <div className="score-chips">
+        <button
+          className={filter === 'consistency' ? 'score-chip on' : 'score-chip'}
+          aria-pressed={filter === 'consistency'}
+          onClick={() => toggleFilter('consistency')}
+        >
+          Consistency <b className={scoreBand(scan.result.score)}>{scan.result.score}%</b>
+        </button>
+        <button
+          className={filter === 'accessibility' ? 'score-chip on' : 'score-chip'}
+          aria-pressed={filter === 'accessibility'}
+          onClick={() => toggleFilter('accessibility')}
+        >
+          Accessibility{' '}
+          {wcag.phase === 'done' ? (
+            <b className={scoreBand(wcag.result.score)}>{wcag.result.score}%</b>
+          ) : (
+            <b>-</b>
+          )}
+        </button>
+        <button
+          className={filter === 'heuristic' ? 'score-chip on' : 'score-chip'}
+          aria-pressed={filter === 'heuristic'}
+          onClick={() => toggleFilter('heuristic')}
+        >
+          Usability Heuristic{' '}
+          {heuristic.phase === 'done' ? (
+            <b className={scoreBand(heuristic.evaluation.uhs)}>{heuristic.evaluation.uhs}%</b>
+          ) : (
+            <b>Skipped</b>
+          )}
+        </button>
+      </div>
+
+      <p className="h2 center-text" role="status" aria-live="polite">
+        {visibleIssues.length === 0
+          ? filter
+            ? `No ${ISSUE_CATEGORY_LABEL[filter]} issues detected`
+            : 'No issues detected'
+          : filter
+            ? `${visibleIssues.length} ${ISSUE_CATEGORY_LABEL[filter]} issue${visibleIssues.length === 1 ? '' : 's'} detected`
+            : `${visibleIssues.length} Issues Detected`}
+      </p>
+
+      {/* AGU-53/AGU-62: bulk annotations for the layer-bound findings in
+          view (consistency + accessibility; heuristics are screen-level). */}
+      {(filter === 'consistency' || filter === 'accessibility') && drawableCount > 0 && (
+        <div className="remarks-bar">
           <button
-            className="eye"
-            aria-label={reveal ? 'Hide token' : 'Show token'}
-            aria-pressed={reveal}
-            onClick={() => setReveal((r) => !r)}
+            className="btn btn-mini"
+            onClick={() =>
+              send({ type: 'remarks:draw', items: remarkItems(withNodeSiblings(visibleIssues)) })
+            }
           >
-            {reveal ? <EyeOffIcon /> : <EyeIcon />}
+            Annotate all issues in Figma
           </button>
         </div>
-        <p className="muted mt8">Figma → Settings → Security → Personal access tokens (file read scope).</p>
-      </div>
-
-      <button
-        className={dsSource ? 'btn btn-secondary mt16' : 'btn btn-primary mt16'}
-        disabled={test.phase === 'testing' || url.trim().length === 0 || token.trim().length === 0}
-        onClick={() => send({ type: 'ds-source:save-and-test', url: url.trim(), token: token.trim() })}
-      >
-        {test.phase === 'testing' ? (
-          <>
-            <LoaderCircleIcon className="spin" />
-            Testing…
-          </>
-        ) : (
-          'Test & save source'
-        )}
-      </button>
-
-      {test.phase === 'done' && (
-        <p className={test.ok ? 'alert alert-ok mt12' : 'alert alert-bad mt12'} role="status">
-          {test.ok ? '✓ ' : '✕ '}
-          {test.message}
-          {test.hint && <span className="hint"> {test.hint}</span>}
+      )}
+      {props.remarksNotice && (
+        <p
+          className={props.remarksNotice.ok ? 'caption center-text' : 'alert alert-bad center-text'}
+          role="status"
+          aria-live="polite"
+        >
+          {props.remarksNotice.message}
         </p>
       )}
 
-      {dsSource && (
-        <button className="btn btn-ghost mt8" onClick={() => send({ type: 'ds-source:clear' })}>
-          Clear design system source
-        </button>
+      {visibleIssues.length === 0 ? (
+        <p className="alert alert-ok center-text">
+          {filter
+            ? `The ${ISSUE_CATEGORY_LABEL[filter]} check raised nothing on this screen.`
+            : 'Every checked decision traces to your design system.'}
+        </p>
+      ) : (
+        <ul className="issues scroll grow" aria-label="Detected issues">
+          {visibleIssues.map((issue) => (
+            <li
+              className={issue.nodeId ? 'issue issue-link' : 'issue'}
+              key={issue.key}
+              role={issue.nodeId ? 'button' : undefined}
+              tabIndex={issue.nodeId ? 0 : undefined}
+              aria-label={issue.nodeId ? `Show ${issue.title} on the canvas` : undefined}
+              onClick={() => locate(issue)}
+              onKeyDown={(event) => {
+                if (issue.nodeId && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault();
+                  locate(issue);
+                }
+              }}
+            >
+              <div className="issue-head">
+                <b>{issue.title}</b>
+                <span className={`chip chip-${issue.chipTone}`}>{issue.chip}</span>
+              </div>
+              {issue.detail && <p className="issue-detail">{issue.detail}</p>}
+              {issue.recommendation && <p className="issue-rec">{issue.recommendation}</p>}
+              {issue.nodeId && (
+                <button
+                  className="btn btn-mini issue-draw"
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    send({ type: 'remarks:draw', items: remarkItems(withNodeSiblings([issue])) });
+                  }}
+                >
+                  Annotate
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
       )}
 
-      {dsSource ? (
-        <button className="btn btn-primary mt16" onClick={props.onContinue}>
-          Continue →
+      <div className="actions">
+        <button className="btn btn-primary" onClick={props.onSelectNew}>
+          <ArrowLeftIcon size={18} />
+          Select new screen
         </button>
-      ) : (
-        <>
-          <button className="btn btn-ghost mt16" onClick={props.onContinue}>
-            Skip — detect from this file instead
-          </button>
-          <p className="muted mt8 center-text">
-            Without a source, Sentinel detects the design system from published variables or
-            assets used in this file.
-          </p>
-        </>
-      )}
+      </div>
     </div>
   );
 }
 
-function Settings(props: {
-  settings: SettingsState | null;
-  test: TestState;
-  onBack: () => void;
-}) {
+/** Settings: Figma PAT (AGU-39, moved from Source) + AI provider (FR-10). */
+function Settings(props: { settings: SettingsState | null; test: TestState; onBack: () => void }) {
   const { settings, test } = props;
   const [provider, setProvider] = useState<ProviderId>(settings?.provider ?? 'anthropic');
   const [key, setKey] = useState('');
   const [reveal, setReveal] = useState(false);
+  const [pat, setPat] = useState('');
+  const [revealPat, setRevealPat] = useState(false);
+  const [patSaved, setPatSaved] = useState(false);
 
   useEffect(() => {
     if (settings) setProvider(settings.provider);
@@ -1377,84 +1745,172 @@ function Settings(props: {
   const keyHint = PROVIDERS.find((p) => p.id === provider)?.keyHint ?? '';
 
   return (
-    <div>
-      <p className="h">AI provider</p>
-      <p className="muted">
-        Used for the heuristic evaluation. Your key is stored on this device only and sent only to
-        the selected provider over HTTPS.
-      </p>
-
-      <div className="select mt12" role="radiogroup" aria-label="AI provider">
-        {PROVIDERS.map((p) => (
-          <button
-            key={p.id}
-            role="radio"
-            aria-checked={provider === p.id}
-            className={provider === p.id ? 'opt on' : 'opt'}
-            onClick={() => setProvider(p.id)}
-          >
-            {p.label}
-          </button>
-        ))}
-      </div>
-
-      <div className="field">
-        <label className="label" htmlFor="api-key">
-          API key
-        </label>
-        <div className="input">
-          <input
-            id="api-key"
-            type={reveal ? 'text' : 'password'}
-            placeholder={settings?.maskedKey ?? keyHint}
-            value={key}
-            onChange={(event) => setKey(event.target.value)}
-            autoComplete="off"
-          />
-          <button
-            className="eye"
-            aria-label={reveal ? 'Hide key' : 'Show key'}
-            aria-pressed={reveal}
-            onClick={() => setReveal((r) => !r)}
-          >
-            {reveal ? <EyeOffIcon /> : <EyeIcon />}
-          </button>
-        </div>
-        {settings?.maskedKey && (
-          <p className="muted mt8">Saved key: {settings.maskedKey}</p>
-        )}
-      </div>
-
-      <button
-        className="btn btn-primary mt16"
-        disabled={test.phase === 'testing' || key.trim().length === 0}
-        onClick={() => send({ type: 'settings:save-and-test', provider, key: key.trim() })}
-      >
-        {test.phase === 'testing' ? 'Testing…' : 'Test connection'}
-      </button>
-
-      {test.phase === 'done' && (
-        <p className={test.ok ? 'alert alert-ok mt12' : 'alert alert-bad mt12'} role="status">
-          {test.ok ? '✓ ' : '✕ '}
-          {test.message}
-          {test.hint && <span className="hint"> {test.hint}</span>}
-        </p>
-      )}
-
-      {settings?.maskedKey && (
-        <button className="btn btn-ghost mt8" onClick={() => send({ type: 'settings:clear' })}>
-          Clear key
+    <div className="app settings">
+      <header className="chrome chrome-plain">
+        <button className="linklike back" onClick={props.onBack}>
+          <ArrowLeftIcon size={18} />
+          Back
         </button>
-      )}
+      </header>
+      <main className="body screen">
+        <div className="intro">
+          <h1 className="h1">Settings</h1>
+        </div>
 
-      <p className="muted mt16">
-        Looking for the design system source? It’s now step 1 of the flow — reopen the plugin or
-        go back to reach it.
-      </p>
+        <section aria-label="Figma access">
+          <div className="sec-head">
+            <p className="h2">Figma personal access token</p>
+            {settings?.maskedFigmaToken && (
+              <span className="chip chip-ok" role="status">
+                <CheckIcon size={14} />
+                Saved · {settings.maskedFigmaToken}
+              </span>
+            )}
+          </div>
+          <p className="muted">
+            Used to read your design system file on the Source step. Stored on this device only.
+          </p>
+          <div className="field">
+            <div className="input">
+              <input
+                id="figma-pat"
+                aria-label="Figma personal access token"
+                type={revealPat ? 'text' : 'password'}
+                placeholder={settings?.maskedFigmaToken ?? 'figd_…'}
+                value={pat}
+                onChange={(event) => {
+                  setPat(event.target.value);
+                  setPatSaved(false);
+                }}
+                autoComplete="off"
+              />
+              <button
+                className="infield"
+                aria-label={revealPat ? 'Hide token' : 'Show token'}
+                aria-pressed={revealPat}
+                onClick={() => setRevealPat((r) => !r)}
+              >
+                {revealPat ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+              </button>
+            </div>
+            <p className="caption">
+              Figma → Settings → Security → Personal access tokens (file read scope).
+              {settings?.maskedFigmaToken && ` Saved: ${settings.maskedFigmaToken}`}
+            </p>
+          </div>
+          <div className="row-gap">
+            <button
+              className="btn btn-primary btn-mini"
+              disabled={pat.trim().length === 0}
+              onClick={() => {
+                send({ type: 'figma-token:save', token: pat.trim() });
+                setPat('');
+                setPatSaved(true);
+              }}
+            >
+              Save token
+            </button>
+            {settings?.maskedFigmaToken && (
+              <button
+                className="btn btn-mini"
+                onClick={() => {
+                  setPatSaved(false);
+                  send({ type: 'figma-token:clear' });
+                }}
+              >
+                Clear token
+              </button>
+            )}
+          </div>
+          {patSaved && settings?.maskedFigmaToken && (
+            <p className="alert alert-ok" role="status" aria-live="polite">
+              <CheckIcon size={14} />
+              Token saved - connect your file on the Source step.
+            </p>
+          )}
+        </section>
 
-      <button className="btn btn-secondary mt16" onClick={props.onBack}>
-        ← Back
-      </button>
+        <section aria-label="AI provider">
+          <div className="sec-head">
+            <p className="h2">AI provider</p>
+            {settings?.maskedKey && (
+              <span className="chip chip-ok" role="status">
+                <CheckIcon size={14} />
+                Key saved · {settings.maskedKey}
+              </span>
+            )}
+          </div>
+          <p className="muted">
+            Used for the heuristic evaluation. Your key is stored on this device only and sent only
+            to the selected provider over HTTPS.
+          </p>
+          <div className="select" role="radiogroup" aria-label="AI provider">
+            {PROVIDERS.map((p) => (
+              <button
+                key={p.id}
+                role="radio"
+                aria-checked={provider === p.id}
+                className={provider === p.id ? 'opt on' : 'opt'}
+                onClick={() => setProvider(p.id)}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+          <div className="field">
+            <label className="label" htmlFor="api-key">
+              API key
+            </label>
+            <div className="input">
+              <input
+                id="api-key"
+                type={reveal ? 'text' : 'password'}
+                placeholder={settings?.maskedKey ?? keyHint}
+                value={key}
+                onChange={(event) => setKey(event.target.value)}
+                autoComplete="off"
+              />
+              <button
+                className="infield"
+                aria-label={reveal ? 'Hide key' : 'Show key'}
+                aria-pressed={reveal}
+                onClick={() => setReveal((r) => !r)}
+              >
+                {reveal ? <EyeOffIcon size={18} /> : <EyeIcon size={18} />}
+              </button>
+            </div>
+            {settings?.maskedKey && <p className="caption">Saved key: {settings.maskedKey}</p>}
+          </div>
+          <div className="row-gap">
+            <button
+              className="btn btn-primary btn-mini"
+              disabled={test.phase === 'testing' || key.trim().length === 0}
+              onClick={() => send({ type: 'settings:save-and-test', provider, key: key.trim() })}
+            >
+              {test.phase === 'testing' ? (
+                <>
+                  <LoaderCircleIcon className="spin" size={14} />
+                  Testing…
+                </>
+              ) : (
+                'Test connection'
+              )}
+            </button>
+            {settings?.maskedKey && (
+              <button className="btn btn-mini" onClick={() => send({ type: 'settings:clear' })}>
+                Clear key
+              </button>
+            )}
+          </div>
+          {test.phase === 'done' && (
+            <p className={test.ok ? 'alert alert-ok' : 'alert alert-bad'} role="status">
+              {test.ok ? <CheckIcon size={14} /> : <CircleXIcon size={14} />}
+              {test.message}
+              {test.hint && <span className="hint"> {test.hint}</span>}
+            </p>
+          )}
+        </section>
+      </main>
     </div>
   );
 }

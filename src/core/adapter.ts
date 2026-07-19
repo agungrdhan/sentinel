@@ -19,6 +19,7 @@ export interface FigmaLikeNode {
   textStyleId?: string | symbol;
   cornerRadius?: number | symbol;
   layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID';
+  primaryAxisAlignItems?: string;
   itemSpacing?: number;
   paddingLeft?: number;
   paddingRight?: number;
@@ -29,6 +30,7 @@ export interface FigmaLikeNode {
   detachedInfo?: unknown;
   width?: number;
   height?: number;
+  absoluteBoundingBox?: { x: number; y: number; width: number; height: number } | null;
   fontSize?: number | symbol;
   fontWeight?: number | symbol;
   reactions?: readonly unknown[];
@@ -72,6 +74,7 @@ export function toScannable(
     textStyleId: demix(node.textStyleId),
     cornerRadius: demix(node.cornerRadius),
     layoutMode: node.layoutMode,
+    primaryAxisAlignItems: node.primaryAxisAlignItems,
     itemSpacing: node.itemSpacing,
     paddingLeft: node.paddingLeft,
     paddingRight: node.paddingRight,
@@ -80,6 +83,7 @@ export function toScannable(
     boundVariables: node.boundVariables,
     detached: node.detachedInfo != null,
     width: node.width,
+    absoluteBox: node.absoluteBoundingBox ?? undefined,
     height: node.height,
     fontSize: demix(node.fontSize),
     fontWeight: demix(node.fontWeight),

@@ -3,7 +3,7 @@ import type { Violation } from './types';
 /**
  * FR-05 (AGU-9): recommend the nearest design-system match for a flagged
  * raw value or detached component, by value/name proximity. When nothing
- * is reasonably close, return null — the UI says so instead of forcing
+ * is reasonably close, return null - the UI says so instead of forcing
  * a suggestion.
  */
 
@@ -110,7 +110,7 @@ export function recommendForViolation(violation: Violation, ds: DsIndex): string
       return nearestByName(violation.nodeName, ds.components, (name) => `Re-attach ${name} from your library`);
     case 'Typography':
       return nearestByName(violation.nodeName, ds.textStyles, (name) => `Apply the ${name} text style`);
-    // P2 FR-13: foreign-library assets — suggest the DS equivalent by name.
+    // P2 FR-13: foreign-library assets - suggest the DS equivalent by name.
     case 'Foreign library style':
       return typeof violation.value === 'string'
         ? nearestByName(violation.value, [...ds.colors, ...ds.textStyles], (name) => `Use ${name} from your design system`)

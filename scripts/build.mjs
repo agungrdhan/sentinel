@@ -40,7 +40,7 @@ const uiOptions = {
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>Sentinel</title>
+<title>Preps</title>
 <style>${css}</style>
 </head>
 <body>
