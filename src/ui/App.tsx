@@ -110,6 +110,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
   const [dsTest, setDsTest] = useState<TestState>({ phase: 'idle' });
+  const [templateTest, setTemplateTest] = useState<TestState>({ phase: 'idle' });
   const [dsCatalog, setDsCatalog] = useState<DsCatalog | null>(null);
   const [dsCatalogError, setDsCatalogError] = useState<{ message: string; hint: string } | null>(null);
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
@@ -189,6 +190,12 @@ export function App() {
           break;
         case 'ds-source:test-result':
           setDsTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
+        case 'template-source:testing':
+          setTemplateTest({ phase: 'testing' });
+          break;
+        case 'template-source:test-result':
+          setTemplateTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
           break;
         case 'ds-catalog:result':
           setDsCatalog(message.catalog);
@@ -286,6 +293,7 @@ export function App() {
           <SourceStep
             settings={settings}
             test={dsTest}
+            templateTest={templateTest}
             ingestion={ingestion}
             dsCatalog={dsCatalog}
             dsCatalogError={dsCatalogError}
@@ -407,14 +415,24 @@ function Welcome(props: { onContinue: () => void; onOpenSettings: () => void }) 
 function SourceStep(props: {
   settings: SettingsState | null;
   test: TestState;
+  templateTest: TestState;
   ingestion: IngestionState;
   dsCatalog: DsCatalog | null;
   dsCatalogError: { message: string; hint: string } | null;
   onContinue: () => void;
 }) {
-  const { test, ingestion } = props;
+  const { test, ingestion, templateTest } = props;
   const dsSource = props.settings?.dsSource ?? null;
+  const templateSource = props.settings?.templateSource ?? null;
   const [url, setUrl] = useState('');
+  // AGU-54: complementary template file - revealed by the checkbox below.
+  const [withTemplate, setWithTemplate] = useState(false);
+  const [templateUrl, setTemplateUrl] = useState('');
+  const [templateTouched, setTemplateTouched] = useState(false);
+
+  useEffect(() => {
+    if (templateSource) setWithTemplate(true);
+  }, [templateSource]);
   const [touched, setTouched] = useState(false);
   // AGU-40: shown when the Paste button can't read the clipboard (the plugin
   // iframe blocks the async clipboard API) - the action must stay perceivable.
@@ -554,6 +572,102 @@ function SourceStep(props: {
           <p className="alert alert-bad" role="alert">
             {props.dsCatalogError.message} <span className="hint">{props.dsCatalogError.hint}</span>
           </p>
+        )}
+
+        {/* AGU-54: complementary template file - its components are
+            recognized during evaluation, but Inspect reads only the main
+            design system link above. */}
+        <label className="tmpl-toggle">
+          <input
+            type="checkbox"
+            checked={withTemplate}
+            onChange={(event) => {
+              setWithTemplate(event.target.checked);
+              if (!event.target.checked && templateSource) {
+                setTemplateTouched(true);
+                setTemplateUrl('');
+                send({ type: 'template-source:clear' });
+              }
+            }}
+          />
+          Add a template file
+        </label>
+        {withTemplate && (
+          <div className="linkfield">
+            <div className="linkfield-head">
+              <label className="label" htmlFor="tmpl-url">
+                My template file link
+              </label>
+              <span className={templateSource ? 'chip chip-ok' : 'chip'} role="status">
+                {templateTest.phase === 'testing' ? (
+                  <>
+                    <LoaderCircleIcon className="spin" size={14} />
+                    Checking…
+                  </>
+                ) : templateSource ? (
+                  <>
+                    <CheckIcon size={14} />
+                    Connected
+                  </>
+                ) : (
+                  'Not connected'
+                )}
+              </span>
+            </div>
+            <div className={templateSource ? 'input input-lg on' : 'input input-lg'}>
+              <input
+                id="tmpl-url"
+                type="text"
+                placeholder="Paste your template file link here"
+                value={
+                  templateTouched || !templateSource
+                    ? templateUrl
+                    : `https://www.figma.com/design/${templateSource.fileKey}`
+                }
+                onChange={(event) => {
+                  setTemplateTouched(true);
+                  setTemplateUrl(event.target.value);
+                }}
+                onPaste={(event) => {
+                  const pasted = event.clipboardData.getData('text').trim();
+                  if (!pasted) return;
+                  event.preventDefault();
+                  setTemplateTouched(true);
+                  setTemplateUrl(pasted);
+                  send({ type: 'template-source:save-and-test', url: pasted });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && templateUrl.trim()) {
+                    send({ type: 'template-source:save-and-test', url: templateUrl.trim() });
+                  }
+                }}
+                autoComplete="off"
+              />
+              {(templateTouched ? templateUrl : templateSource) && (
+                <button
+                  className="infield"
+                  aria-label="Clear template link"
+                  onClick={() => {
+                    setTemplateTouched(true);
+                    setTemplateUrl('');
+                    if (templateSource) send({ type: 'template-source:clear' });
+                  }}
+                >
+                  <CircleXIcon size={24} />
+                </button>
+              )}
+            </div>
+            <p className="caption">
+              Screens built from your design system - its components count as recognized, but
+              Inspect reads only the design system link above.
+            </p>
+            {templateTest.phase === 'done' && (
+              <p className={templateTest.ok ? 'caption' : 'alert alert-bad'} role="status">
+                {templateTest.message}
+                {!templateTest.ok && templateTest.hint && <span className="hint"> {templateTest.hint}</span>}
+              </p>
+            )}
+          </div>
         )}
       </div>
 

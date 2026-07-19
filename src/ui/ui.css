@@ -422,6 +422,54 @@ a:focus-visible {
   color: var(--color-accent);
 }
 
+/* AGU-54: reveals the complementary template-file field. */
+.tmpl-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-4);
+  min-height: 44px;
+  font-size: var(--text-base);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+.tmpl-toggle input {
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-elevated);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: background 120ms ease, border-color 120ms ease;
+}
+
+.tmpl-toggle input:hover {
+  border-color: var(--color-faint);
+}
+
+.tmpl-toggle input:checked {
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+}
+
+.tmpl-toggle input:checked::after {
+  content: '';
+  width: 10px;
+  height: 6px;
+  border-left: 2px solid #070510;
+  border-bottom: 2px solid #070510;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.tmpl-toggle input:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(204, 255, 0, 0.55);
+}
+
 /* ---------- chips & alerts ---------- */
 
 .chip {

@@ -464,6 +464,104 @@ async function loadDsSource(): Promise<StoredDsSource | null> {
   return stored && stored.token && stored.fileKey ? stored : null;
 }
 
+/* ---- AGU-54: complementary template file - a compilation of screens built
+   from DS components. Its published components extend the recognized set
+   for attribution/parts classification, but it is never read into Inspect
+   (the main DS link stays the single inspection source). ---- */
+
+const TEMPLATE_SOURCE_KEY = 'sentinel.templateSource';
+const TEMPLATE_CATALOG_KEY = 'sentinel.templateCatalog';
+
+interface StoredTemplateSource {
+  fileKey: string;
+  fileName: string;
+}
+
+interface TemplateCatalog {
+  fileKey: string;
+  fetchedAt: number;
+  components: { key: string; name: string }[];
+  componentSets: { key: string; name: string }[];
+}
+
+async function loadTemplateSource(): Promise<StoredTemplateSource | null> {
+  const stored = (await figma.clientStorage.getAsync(TEMPLATE_SOURCE_KEY)) as
+    | StoredTemplateSource
+    | undefined;
+  return stored && stored.fileKey ? stored : null;
+}
+
+async function loadTemplateCatalog(): Promise<TemplateCatalog | null> {
+  const source = await loadTemplateSource();
+  if (!source) return null;
+  const cached = (await figma.clientStorage.getAsync(TEMPLATE_CATALOG_KEY)) as
+    | TemplateCatalog
+    | undefined;
+  return cached && cached.fileKey === source.fileKey ? cached : null;
+}
+
+/** Published component/set keys from the template file, [] when none set. */
+async function templateComponentKeys(): Promise<string[]> {
+  const catalog = await loadTemplateCatalog();
+  return catalog ? [...catalog.components, ...catalog.componentSets].map((c) => c.key) : [];
+}
+
+async function testAndSaveTemplateSource(url: string): Promise<void> {
+  post({ type: 'template-source:testing' });
+  const fileKey = parseFigmaFileKey(url);
+  if (!fileKey) {
+    post({
+      type: 'template-source:test-result',
+      ok: false,
+      message: 'That doesn’t look like a Figma file URL.',
+      hint: 'Paste the template file’s URL, e.g. https://www.figma.com/design/<key>/<name>.'
+    });
+    return;
+  }
+  const token = await loadFigmaToken();
+  if (!token) {
+    post({
+      type: 'template-source:test-result',
+      ok: false,
+      message: 'No Figma personal access token saved yet.',
+      hint: 'Open Settings (gear) and save your token first.'
+    });
+    return;
+  }
+  const [nameRes, componentsRes, setsRes] = await Promise.all([
+    doFetch(buildFileNameRequest(fileKey, token)),
+    doFetch(buildComponentsRequest(fileKey, token)),
+    doFetch(buildComponentSetsRequest(fileKey, token))
+  ]);
+  if (nameRes.status === null || nameRes.status < 200 || nameRes.status >= 300) {
+    const error = classifyFigmaRestError(nameRes.status);
+    post({ type: 'template-source:test-result', ok: false, message: error.message, hint: error.hint });
+    return;
+  }
+  const fileName = parseFileName(nameRes.json) ?? 'Template file';
+  await figma.clientStorage.setAsync(TEMPLATE_SOURCE_KEY, { fileKey, fileName });
+  const catalog: TemplateCatalog = {
+    fileKey,
+    fetchedAt: Date.now(),
+    components: parseComponentsCatalog(componentsRes.json),
+    componentSets: parseComponentsCatalog(setsRes.json)
+  };
+  await figma.clientStorage.setAsync(TEMPLATE_CATALOG_KEY, catalog);
+  await postSettingsState();
+  const published = catalog.components.length + catalog.componentSets.length;
+  post({
+    type: 'template-source:test-result',
+    ok: true,
+    message: `Template connected - “${fileName}” adds ${published} recognized component${published === 1 ? '' : 's'}.`
+  });
+}
+
+async function clearTemplateSource(): Promise<void> {
+  await figma.clientStorage.deleteAsync(TEMPLATE_SOURCE_KEY);
+  await figma.clientStorage.deleteAsync(TEMPLATE_CATALOG_KEY);
+  await postSettingsState();
+}
+
 /* ---- AGU-39: the Figma PAT lives in Settings; Source takes only the link.
    Falls back to a token stored with a pre-rename dsSource so existing
    users stay connected without re-entering anything. ---- */
@@ -488,9 +586,10 @@ async function clearFigmaToken(): Promise<void> {
 }
 
 async function postSettingsState(): Promise<void> {
-  const [stored, dsSource, figmaToken] = await Promise.all([
+  const [stored, dsSource, templateSource, figmaToken] = await Promise.all([
     loadSettings(),
     loadDsSource(),
+    loadTemplateSource(),
     figma.clientStorage.getAsync(FIGMA_PAT_KEY) as Promise<string | undefined>
   ]);
   const effectiveToken = figmaToken ?? dsSource?.token ?? null;
@@ -506,6 +605,9 @@ async function postSettingsState(): Promise<void> {
             fileName: dsSource.fileName,
             maskedToken: maskKey(dsSource.token)
           }
+        : null,
+      templateSource: templateSource
+        ? { fileKey: templateSource.fileKey, fileName: templateSource.fileName }
         : null
     }
   });
@@ -838,10 +940,15 @@ async function attributeAgainstCatalog(
   result: ConsistencyResult,
   scannable: ScannableNode,
   frame: SceneNode,
-  catalog: DsCatalog
+  catalog: DsCatalog,
+  extraComponentKeys: readonly string[] = []
 ): Promise<ConsistencyResult> {
   const styleKeys = new Set(catalog.styles.map((s) => s.key));
-  const componentKeys = new Set([...catalog.components, ...catalog.componentSets].map((c) => c.key));
+  // AGU-54: the template file's published components count as recognized.
+  const componentKeys = new Set([
+    ...[...catalog.components, ...catalog.componentSets].map((c) => c.key),
+    ...extraComponentKeys
+  ]);
 
   // Styles: resolve each unique bound style id once.
   const usages = collectBoundStyleUsages(scannable);
@@ -913,7 +1020,13 @@ async function runEvaluation(): Promise<void> {
       // P2 FR-13: key-exact attribution against the REST catalog (best-effort).
       if (catalog) {
         try {
-          result = await attributeAgainstCatalog(result, scannable, frame, catalog);
+          result = await attributeAgainstCatalog(
+            result,
+            scannable,
+            frame,
+            catalog,
+            await templateComponentKeys()
+          );
         } catch {
           // Attribution is additive; the base scan result stands without it.
         }
@@ -1000,9 +1113,12 @@ async function runPartsScan(frameId: string): Promise<void> {
   post({ type: 'parts:running', frameName: node.name });
   try {
     const catalog = await loadCachedCatalog();
-    const componentKeys = catalog
-      ? new Set([...catalog.components, ...catalog.componentSets].map((c) => c.key))
-      : new Set<string>();
+    // AGU-54: the template file's published components count as recognized.
+    const templateKeys = await templateComponentKeys();
+    const componentKeys = new Set([
+      ...(catalog ? [...catalog.components, ...catalog.componentSets].map((c) => c.key) : []),
+      ...templateKeys
+    ]);
 
     const candidates: PartCandidate[] = [];
     for (const child of (node as FrameNode).children) {
@@ -1040,7 +1156,11 @@ async function runPartsScan(frameId: string): Promise<void> {
       }
     }
 
-    const { recognized, disengaged } = classifyParts(candidates, componentKeys, catalog !== null);
+    const { recognized, disengaged } = classifyParts(
+      candidates,
+      componentKeys,
+      catalog !== null || templateKeys.length > 0
+    );
 
     let exported = 0;
     const withThumbnails = async (refs: PartRef[]): Promise<PartItem[]> => {
@@ -1175,6 +1295,12 @@ figma.ui.onmessage = (message: UiToPlugin) => {
       break;
     case 'ds-source:clear':
       void clearDsSource();
+      break;
+    case 'template-source:save-and-test':
+      void testAndSaveTemplateSource(message.url);
+      break;
+    case 'template-source:clear':
+      void clearTemplateSource();
       break;
     case 'figma-token:save':
       void saveFigmaToken(message.token);
