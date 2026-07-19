@@ -1002,11 +1002,16 @@ async function attributeAgainstCatalog(
   const styleResult = attributeStyles(usages, infoById, styleKeys);
 
   // Components: resolve each instance's main component (variant or set key).
+  // AGU-57: only top-most instances are assessed - an instance nested
+  // inside another instance is that component's internal anatomy (e.g. a
+  // building block inside List Item), not a decision this screen made.
   const instances =
     'findAllWithCriteria' in frame
       ? (frame as FrameNode)
           .findAllWithCriteria({ types: ['INSTANCE'] })
-          .filter((instance) => !isHiddenWithin(instance, frame))
+          .filter(
+            (instance) => isTopmostInstance(instance, frame) && !isHiddenWithin(instance, frame)
+          )
           .slice(0, ATTRIBUTION_INSTANCE_CAP)
       : [];
   const entries: InstanceComponentInfo[] = [];
