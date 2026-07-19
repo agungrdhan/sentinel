@@ -39,9 +39,11 @@ export interface SettingsState {
   provider: ProviderId;
   maskedKey: string | null;
   dsSource: DsSourceState | null;
-  /** AGU-54: optional complementary template file - its components are
-      recognized, but it is never read into Inspect. */
+  /** AGU-54/AGU-56: optional complementary files (template compilation,
+      icons library) - their components are recognized, but they are never
+      read into Inspect. */
   templateSource: { fileKey: string; fileName: string } | null;
+  iconsSource: { fileKey: string; fileName: string } | null;
   /** AGU-39: Figma PAT lives in Settings; Source only takes the file link. */
   maskedFigmaToken: string | null;
 }
@@ -71,6 +73,8 @@ export type PluginToUi =
   | { type: 'ds-source:test-result'; ok: boolean; message: string; hint?: string }
   | { type: 'template-source:testing' }
   | { type: 'template-source:test-result'; ok: boolean; message: string; hint?: string }
+  | { type: 'icons-source:testing' }
+  | { type: 'icons-source:test-result'; ok: boolean; message: string; hint?: string }
   /** P2 FR-12: the REST-read design system catalog (null = source cleared). */
   | { type: 'ds-catalog:result'; catalog: DsCatalog | null; fromCache: boolean }
   | { type: 'ds-catalog:error'; message: string; hint: string }
@@ -100,9 +104,11 @@ export type UiToPlugin =
   /** AGU-39: token omitted → main thread uses the PAT saved in Settings. */
   | { type: 'ds-source:save-and-test'; url: string; token?: string }
   | { type: 'ds-source:clear' }
-  /** AGU-54: complementary template file (components recognized, not inspected). */
+  /** AGU-54/AGU-56: complementary files (components recognized, not inspected). */
   | { type: 'template-source:save-and-test'; url: string }
   | { type: 'template-source:clear' }
+  | { type: 'icons-source:save-and-test'; url: string }
+  | { type: 'icons-source:clear' }
   | { type: 'figma-token:save'; token: string }
   | { type: 'figma-token:clear' }
   | { type: 'heuristic:consent'; granted: boolean }

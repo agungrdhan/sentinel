@@ -111,6 +111,7 @@ export function App() {
   const [test, setTest] = useState<TestState>({ phase: 'idle' });
   const [dsTest, setDsTest] = useState<TestState>({ phase: 'idle' });
   const [templateTest, setTemplateTest] = useState<TestState>({ phase: 'idle' });
+  const [iconsTest, setIconsTest] = useState<TestState>({ phase: 'idle' });
   const [dsCatalog, setDsCatalog] = useState<DsCatalog | null>(null);
   const [dsCatalogError, setDsCatalogError] = useState<{ message: string; hint: string } | null>(null);
   const [selection, setSelection] = useState<SelectionInfo>({ frameId: null, frameName: null });
@@ -196,6 +197,12 @@ export function App() {
           break;
         case 'template-source:test-result':
           setTemplateTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
+          break;
+        case 'icons-source:testing':
+          setIconsTest({ phase: 'testing' });
+          break;
+        case 'icons-source:test-result':
+          setIconsTest({ phase: 'done', ok: message.ok, message: message.message, hint: message.hint });
           break;
         case 'ds-catalog:result':
           setDsCatalog(message.catalog);
@@ -294,6 +301,7 @@ export function App() {
             settings={settings}
             test={dsTest}
             templateTest={templateTest}
+            iconsTest={iconsTest}
             ingestion={ingestion}
             dsCatalog={dsCatalog}
             dsCatalogError={dsCatalogError}
@@ -411,28 +419,136 @@ function Welcome(props: { onContinue: () => void; onOpenSettings: () => void }) 
   );
 }
 
+/**
+ * AGU-54/AGU-56: a checkbox-revealed complementary file link (template
+ * compilation, icons library). Saved files extend the recognized-component
+ * set during evaluation; they are never read into Inspect.
+ */
+function ComplementaryLinkField(props: {
+  id: string;
+  toggleLabel: string;
+  fieldLabel: string;
+  placeholder: string;
+  caption: string;
+  source: { fileKey: string; fileName: string } | null;
+  test: TestState;
+  onSave: (url: string) => void;
+  onClear: () => void;
+}) {
+  const { source, test } = props;
+  const [enabled, setEnabled] = useState(false);
+  const [url, setUrl] = useState('');
+  const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    if (source) setEnabled(true);
+  }, [source]);
+
+  return (
+    <>
+      <label className="tmpl-toggle">
+        <input
+          type="checkbox"
+          checked={enabled}
+          onChange={(event) => {
+            setEnabled(event.target.checked);
+            if (!event.target.checked && source) {
+              setTouched(true);
+              setUrl('');
+              props.onClear();
+            }
+          }}
+        />
+        {props.toggleLabel}
+      </label>
+      {enabled && (
+        <div className="linkfield">
+          <div className="linkfield-head">
+            <label className="label" htmlFor={props.id}>
+              {props.fieldLabel}
+            </label>
+            <span className={source ? 'chip chip-ok' : 'chip'} role="status">
+              {test.phase === 'testing' ? (
+                <>
+                  <LoaderCircleIcon className="spin" size={14} />
+                  Checking…
+                </>
+              ) : source ? (
+                <>
+                  <CheckIcon size={14} />
+                  Connected
+                </>
+              ) : (
+                'Not connected'
+              )}
+            </span>
+          </div>
+          <div className={source ? 'input input-lg on' : 'input input-lg'}>
+            <input
+              id={props.id}
+              type="text"
+              placeholder={props.placeholder}
+              value={touched || !source ? url : `https://www.figma.com/design/${source.fileKey}`}
+              onChange={(event) => {
+                setTouched(true);
+                setUrl(event.target.value);
+              }}
+              onPaste={(event) => {
+                const pasted = event.clipboardData.getData('text').trim();
+                if (!pasted) return;
+                event.preventDefault();
+                setTouched(true);
+                setUrl(pasted);
+                props.onSave(pasted);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && url.trim()) props.onSave(url.trim());
+              }}
+              autoComplete="off"
+            />
+            {(touched ? url : source) && (
+              <button
+                className="infield"
+                aria-label={`Clear ${props.fieldLabel.toLowerCase()}`}
+                onClick={() => {
+                  setTouched(true);
+                  setUrl('');
+                  if (source) props.onClear();
+                }}
+              >
+                <CircleXIcon size={24} />
+              </button>
+            )}
+          </div>
+          <p className="caption">{props.caption}</p>
+          {test.phase === 'done' && (
+            <p className={test.ok ? 'caption' : 'alert alert-bad'} role="status">
+              {test.message}
+              {!test.ok && test.hint && <span className="hint"> {test.hint}</span>}
+            </p>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 /** Source: file link only - the PAT lives in Settings (owner decision). */
 function SourceStep(props: {
   settings: SettingsState | null;
   test: TestState;
   templateTest: TestState;
+  iconsTest: TestState;
   ingestion: IngestionState;
   dsCatalog: DsCatalog | null;
   dsCatalogError: { message: string; hint: string } | null;
   onContinue: () => void;
 }) {
-  const { test, ingestion, templateTest } = props;
+  const { test, ingestion, templateTest, iconsTest } = props;
   const dsSource = props.settings?.dsSource ?? null;
   const templateSource = props.settings?.templateSource ?? null;
+  const iconsSource = props.settings?.iconsSource ?? null;
   const [url, setUrl] = useState('');
-  // AGU-54: complementary template file - revealed by the checkbox below.
-  const [withTemplate, setWithTemplate] = useState(false);
-  const [templateUrl, setTemplateUrl] = useState('');
-  const [templateTouched, setTemplateTouched] = useState(false);
-
-  useEffect(() => {
-    if (templateSource) setWithTemplate(true);
-  }, [templateSource]);
   const [touched, setTouched] = useState(false);
   // AGU-40: shown when the Paste button can't read the clipboard (the plugin
   // iframe blocks the async clipboard API) - the action must stay perceivable.
@@ -574,101 +690,31 @@ function SourceStep(props: {
           </p>
         )}
 
-        {/* AGU-54: complementary template file - its components are
+        {/* AGU-54/AGU-56: complementary files - their components are
             recognized during evaluation, but Inspect reads only the main
             design system link above. */}
-        <label className="tmpl-toggle">
-          <input
-            type="checkbox"
-            checked={withTemplate}
-            onChange={(event) => {
-              setWithTemplate(event.target.checked);
-              if (!event.target.checked && templateSource) {
-                setTemplateTouched(true);
-                setTemplateUrl('');
-                send({ type: 'template-source:clear' });
-              }
-            }}
-          />
-          Add a template file
-        </label>
-        {withTemplate && (
-          <div className="linkfield">
-            <div className="linkfield-head">
-              <label className="label" htmlFor="tmpl-url">
-                My template file link
-              </label>
-              <span className={templateSource ? 'chip chip-ok' : 'chip'} role="status">
-                {templateTest.phase === 'testing' ? (
-                  <>
-                    <LoaderCircleIcon className="spin" size={14} />
-                    Checking…
-                  </>
-                ) : templateSource ? (
-                  <>
-                    <CheckIcon size={14} />
-                    Connected
-                  </>
-                ) : (
-                  'Not connected'
-                )}
-              </span>
-            </div>
-            <div className={templateSource ? 'input input-lg on' : 'input input-lg'}>
-              <input
-                id="tmpl-url"
-                type="text"
-                placeholder="Paste your template file link here"
-                value={
-                  templateTouched || !templateSource
-                    ? templateUrl
-                    : `https://www.figma.com/design/${templateSource.fileKey}`
-                }
-                onChange={(event) => {
-                  setTemplateTouched(true);
-                  setTemplateUrl(event.target.value);
-                }}
-                onPaste={(event) => {
-                  const pasted = event.clipboardData.getData('text').trim();
-                  if (!pasted) return;
-                  event.preventDefault();
-                  setTemplateTouched(true);
-                  setTemplateUrl(pasted);
-                  send({ type: 'template-source:save-and-test', url: pasted });
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && templateUrl.trim()) {
-                    send({ type: 'template-source:save-and-test', url: templateUrl.trim() });
-                  }
-                }}
-                autoComplete="off"
-              />
-              {(templateTouched ? templateUrl : templateSource) && (
-                <button
-                  className="infield"
-                  aria-label="Clear template link"
-                  onClick={() => {
-                    setTemplateTouched(true);
-                    setTemplateUrl('');
-                    if (templateSource) send({ type: 'template-source:clear' });
-                  }}
-                >
-                  <CircleXIcon size={24} />
-                </button>
-              )}
-            </div>
-            <p className="caption">
-              Screens built from your design system - its components count as recognized, but
-              Inspect reads only the design system link above.
-            </p>
-            {templateTest.phase === 'done' && (
-              <p className={templateTest.ok ? 'caption' : 'alert alert-bad'} role="status">
-                {templateTest.message}
-                {!templateTest.ok && templateTest.hint && <span className="hint"> {templateTest.hint}</span>}
-              </p>
-            )}
-          </div>
-        )}
+        <ComplementaryLinkField
+          id="tmpl-url"
+          toggleLabel="Add a template file"
+          fieldLabel="My template file link"
+          placeholder="Paste your template file link here"
+          caption="Screens built from your design system - its components count as recognized, but Inspect reads only the design system link above."
+          source={templateSource}
+          test={templateTest}
+          onSave={(link) => send({ type: 'template-source:save-and-test', url: link })}
+          onClear={() => send({ type: 'template-source:clear' })}
+        />
+        <ComplementaryLinkField
+          id="icons-url"
+          toggleLabel="Add an icons library"
+          fieldLabel="My icons library link"
+          placeholder="Paste your icons library link here"
+          caption="Published icons count as recognized components, but Inspect reads only the design system link above."
+          source={iconsSource}
+          test={iconsTest}
+          onSave={(link) => send({ type: 'icons-source:save-and-test', url: link })}
+          onClear={() => send({ type: 'icons-source:clear' })}
+        />
       </div>
 
       <div className="actions">

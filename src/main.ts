@@ -464,68 +464,99 @@ async function loadDsSource(): Promise<StoredDsSource | null> {
   return stored && stored.token && stored.fileKey ? stored : null;
 }
 
-/* ---- AGU-54: complementary template file - a compilation of screens built
-   from DS components. Its published components extend the recognized set
-   for attribution/parts classification, but it is never read into Inspect
+/* ---- AGU-54/AGU-56: complementary files - a template compilation and an
+   icons library. Their published components extend the recognized set for
+   attribution/parts classification, but they are never read into Inspect
    (the main DS link stays the single inspection source). ---- */
 
-const TEMPLATE_SOURCE_KEY = 'sentinel.templateSource';
-const TEMPLATE_CATALOG_KEY = 'sentinel.templateCatalog';
+type ComplementaryKind = 'template' | 'icons';
 
-interface StoredTemplateSource {
+const COMPLEMENTARY_STORAGE: Record<
+  ComplementaryKind,
+  { source: string; catalog: string; label: string }
+> = {
+  template: { source: 'sentinel.templateSource', catalog: 'sentinel.templateCatalog', label: 'Template' },
+  icons: { source: 'sentinel.iconsSource', catalog: 'sentinel.iconsCatalog', label: 'Icons library' }
+};
+
+interface ComplementarySource {
   fileKey: string;
   fileName: string;
 }
 
-interface TemplateCatalog {
+interface ComplementaryCatalog {
   fileKey: string;
   fetchedAt: number;
   components: { key: string; name: string }[];
   componentSets: { key: string; name: string }[];
 }
 
-async function loadTemplateSource(): Promise<StoredTemplateSource | null> {
-  const stored = (await figma.clientStorage.getAsync(TEMPLATE_SOURCE_KEY)) as
-    | StoredTemplateSource
+const complementaryTesting = (kind: ComplementaryKind): PluginToUi =>
+  kind === 'template' ? { type: 'template-source:testing' } : { type: 'icons-source:testing' };
+
+const complementaryResult = (
+  kind: ComplementaryKind,
+  ok: boolean,
+  message: string,
+  hint?: string
+): PluginToUi =>
+  kind === 'template'
+    ? { type: 'template-source:test-result', ok, message, hint }
+    : { type: 'icons-source:test-result', ok, message, hint };
+
+async function loadComplementarySource(kind: ComplementaryKind): Promise<ComplementarySource | null> {
+  const stored = (await figma.clientStorage.getAsync(COMPLEMENTARY_STORAGE[kind].source)) as
+    | ComplementarySource
     | undefined;
   return stored && stored.fileKey ? stored : null;
 }
 
-async function loadTemplateCatalog(): Promise<TemplateCatalog | null> {
-  const source = await loadTemplateSource();
+async function loadComplementaryCatalog(kind: ComplementaryKind): Promise<ComplementaryCatalog | null> {
+  const source = await loadComplementarySource(kind);
   if (!source) return null;
-  const cached = (await figma.clientStorage.getAsync(TEMPLATE_CATALOG_KEY)) as
-    | TemplateCatalog
+  const cached = (await figma.clientStorage.getAsync(COMPLEMENTARY_STORAGE[kind].catalog)) as
+    | ComplementaryCatalog
     | undefined;
   return cached && cached.fileKey === source.fileKey ? cached : null;
 }
 
-/** Published component/set keys from the template file, [] when none set. */
-async function templateComponentKeys(): Promise<string[]> {
-  const catalog = await loadTemplateCatalog();
-  return catalog ? [...catalog.components, ...catalog.componentSets].map((c) => c.key) : [];
+/** Published component/set keys from every complementary file. */
+async function complementaryComponentKeys(): Promise<string[]> {
+  const keys: string[] = [];
+  for (const kind of ['template', 'icons'] as ComplementaryKind[]) {
+    const catalog = await loadComplementaryCatalog(kind);
+    if (catalog) {
+      keys.push(...[...catalog.components, ...catalog.componentSets].map((c) => c.key));
+    }
+  }
+  return keys;
 }
 
-async function testAndSaveTemplateSource(url: string): Promise<void> {
-  post({ type: 'template-source:testing' });
+async function testAndSaveComplementarySource(kind: ComplementaryKind, url: string): Promise<void> {
+  post(complementaryTesting(kind));
+  const { label } = COMPLEMENTARY_STORAGE[kind];
   const fileKey = parseFigmaFileKey(url);
   if (!fileKey) {
-    post({
-      type: 'template-source:test-result',
-      ok: false,
-      message: 'That doesn’t look like a Figma file URL.',
-      hint: 'Paste the template file’s URL, e.g. https://www.figma.com/design/<key>/<name>.'
-    });
+    post(
+      complementaryResult(
+        kind,
+        false,
+        'That doesn’t look like a Figma file URL.',
+        'Paste the file’s URL, e.g. https://www.figma.com/design/<key>/<name>.'
+      )
+    );
     return;
   }
   const token = await loadFigmaToken();
   if (!token) {
-    post({
-      type: 'template-source:test-result',
-      ok: false,
-      message: 'No Figma personal access token saved yet.',
-      hint: 'Open Settings (gear) and save your token first.'
-    });
+    post(
+      complementaryResult(
+        kind,
+        false,
+        'No Figma personal access token saved yet.',
+        'Open Settings (gear) and save your token first.'
+      )
+    );
     return;
   }
   const [nameRes, componentsRes, setsRes] = await Promise.all([
@@ -535,30 +566,32 @@ async function testAndSaveTemplateSource(url: string): Promise<void> {
   ]);
   if (nameRes.status === null || nameRes.status < 200 || nameRes.status >= 300) {
     const error = classifyFigmaRestError(nameRes.status);
-    post({ type: 'template-source:test-result', ok: false, message: error.message, hint: error.hint });
+    post(complementaryResult(kind, false, error.message, error.hint));
     return;
   }
-  const fileName = parseFileName(nameRes.json) ?? 'Template file';
-  await figma.clientStorage.setAsync(TEMPLATE_SOURCE_KEY, { fileKey, fileName });
-  const catalog: TemplateCatalog = {
+  const fileName = parseFileName(nameRes.json) ?? `${label} file`;
+  await figma.clientStorage.setAsync(COMPLEMENTARY_STORAGE[kind].source, { fileKey, fileName });
+  const catalog: ComplementaryCatalog = {
     fileKey,
     fetchedAt: Date.now(),
     components: parseComponentsCatalog(componentsRes.json),
     componentSets: parseComponentsCatalog(setsRes.json)
   };
-  await figma.clientStorage.setAsync(TEMPLATE_CATALOG_KEY, catalog);
+  await figma.clientStorage.setAsync(COMPLEMENTARY_STORAGE[kind].catalog, catalog);
   await postSettingsState();
   const published = catalog.components.length + catalog.componentSets.length;
-  post({
-    type: 'template-source:test-result',
-    ok: true,
-    message: `Template connected - “${fileName}” adds ${published} recognized component${published === 1 ? '' : 's'}.`
-  });
+  post(
+    complementaryResult(
+      kind,
+      true,
+      `${label} connected - “${fileName}” adds ${published} recognized component${published === 1 ? '' : 's'}.`
+    )
+  );
 }
 
-async function clearTemplateSource(): Promise<void> {
-  await figma.clientStorage.deleteAsync(TEMPLATE_SOURCE_KEY);
-  await figma.clientStorage.deleteAsync(TEMPLATE_CATALOG_KEY);
+async function clearComplementarySource(kind: ComplementaryKind): Promise<void> {
+  await figma.clientStorage.deleteAsync(COMPLEMENTARY_STORAGE[kind].source);
+  await figma.clientStorage.deleteAsync(COMPLEMENTARY_STORAGE[kind].catalog);
   await postSettingsState();
 }
 
@@ -586,10 +619,11 @@ async function clearFigmaToken(): Promise<void> {
 }
 
 async function postSettingsState(): Promise<void> {
-  const [stored, dsSource, templateSource, figmaToken] = await Promise.all([
+  const [stored, dsSource, templateSource, iconsSource, figmaToken] = await Promise.all([
     loadSettings(),
     loadDsSource(),
-    loadTemplateSource(),
+    loadComplementarySource('template'),
+    loadComplementarySource('icons'),
     figma.clientStorage.getAsync(FIGMA_PAT_KEY) as Promise<string | undefined>
   ]);
   const effectiveToken = figmaToken ?? dsSource?.token ?? null;
@@ -608,6 +642,9 @@ async function postSettingsState(): Promise<void> {
         : null,
       templateSource: templateSource
         ? { fileKey: templateSource.fileKey, fileName: templateSource.fileName }
+        : null,
+      iconsSource: iconsSource
+        ? { fileKey: iconsSource.fileKey, fileName: iconsSource.fileName }
         : null
     }
   });
@@ -1025,7 +1062,7 @@ async function runEvaluation(): Promise<void> {
             scannable,
             frame,
             catalog,
-            await templateComponentKeys()
+            await complementaryComponentKeys()
           );
         } catch {
           // Attribution is additive; the base scan result stands without it.
@@ -1114,7 +1151,7 @@ async function runPartsScan(frameId: string): Promise<void> {
   try {
     const catalog = await loadCachedCatalog();
     // AGU-54: the template file's published components count as recognized.
-    const templateKeys = await templateComponentKeys();
+    const templateKeys = await complementaryComponentKeys();
     const componentKeys = new Set([
       ...(catalog ? [...catalog.components, ...catalog.componentSets].map((c) => c.key) : []),
       ...templateKeys
@@ -1297,10 +1334,16 @@ figma.ui.onmessage = (message: UiToPlugin) => {
       void clearDsSource();
       break;
     case 'template-source:save-and-test':
-      void testAndSaveTemplateSource(message.url);
+      void testAndSaveComplementarySource('template', message.url);
       break;
     case 'template-source:clear':
-      void clearTemplateSource();
+      void clearComplementarySource('template');
+      break;
+    case 'icons-source:save-and-test':
+      void testAndSaveComplementarySource('icons', message.url);
+      break;
+    case 'icons-source:clear':
+      void clearComplementarySource('icons');
       break;
     case 'figma-token:save':
       void saveFigmaToken(message.token);
