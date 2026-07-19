@@ -820,6 +820,20 @@ async function resumeHeuristics(): Promise<void> {
 const ATTRIBUTION_STYLE_CAP = 100;
 const ATTRIBUTION_INSTANCE_CAP = 100;
 
+/**
+ * AGU-55: findAllWithCriteria ignores visibility, so hidden layers (or
+ * layers inside hidden parents) leaked into attribution and got flagged.
+ * A node is effectively hidden when any ancestor up to `root` is hidden.
+ */
+function isHiddenWithin(node: SceneNode, root: SceneNode): boolean {
+  let current: SceneNode | null = node;
+  while (current && current.id !== root.id) {
+    if (current.visible === false) return true;
+    current = current.parent as SceneNode | null;
+  }
+  return false;
+}
+
 async function attributeAgainstCatalog(
   result: ConsistencyResult,
   scannable: ScannableNode,
@@ -846,7 +860,10 @@ async function attributeAgainstCatalog(
   // Components: resolve each instance's main component (variant or set key).
   const instances =
     'findAllWithCriteria' in frame
-      ? (frame as FrameNode).findAllWithCriteria({ types: ['INSTANCE'] }).slice(0, ATTRIBUTION_INSTANCE_CAP)
+      ? (frame as FrameNode)
+          .findAllWithCriteria({ types: ['INSTANCE'] })
+          .filter((instance) => !isHiddenWithin(instance, frame))
+          .slice(0, ATTRIBUTION_INSTANCE_CAP)
       : [];
   const entries: InstanceComponentInfo[] = [];
   for (const instance of instances) {
@@ -1000,7 +1017,9 @@ async function runPartsScan(frameId: string): Promise<void> {
         'findAllWithCriteria' in child
           ? (child as FrameNode)
               .findAllWithCriteria({ types: ['INSTANCE'] })
-              .filter((instance) => isTopmostInstance(instance, child))
+              .filter(
+                (instance) => isTopmostInstance(instance, child) && !isHiddenWithin(instance, child)
+              )
           : [];
       if (inner.length === 0) {
         // A subtree with no component at all is itself a disengaged part.
