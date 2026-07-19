@@ -132,7 +132,8 @@ Execute phases in order. Each phase has an exit gate that must pass before advan
   `standards/Heuristic-Evaluation-AI-Guidelines.md`. Report using its audit-log template and the
   UHS scoring formula.
 - **Accessibility:** Target **WCAG 2.2 AA** per `standards/ACCESSIBILITY.md` (contrast ≥ 4.5:1
-  for normal text, full keyboard navigation, 44×44px minimum touch targets).
+  for normal text, full keyboard navigation; touch targets ≥ 24×24px per SC 2.5.8,
+  with 44×44px as the AAA/HIG best-practice bar we hold our own UI to).
 - **Icons:** Source all UI icons from **Lucide** (https://lucide.dev, ISC license) — pull any
   relevant icon from there rather than drawing ad-hoc glyphs. Usage rules: **inline the SVG**
   (plugin-iframe/artifact CSPs forbid CDN loads; fetch official sources from

@@ -2,9 +2,10 @@ import { MIXED, type ScannableNode } from './types';
 
 /**
  * FR-06 (AGU-10): deterministic, design-checkable WCAG 2.2 AA checks -
- * text contrast (1.4.3), target size (2.5.8, 44px per the PRD mandate),
- * and a minimum text size floor. Static designs can't prove runtime
- * behavior, so the score covers only this subset (the report says so).
+ * text contrast (1.4.3), target size (two-tier per AGU-60: 24px AA floor
+ * from SC 2.5.8, 44px AAA/HIG best-practice advisory from SC 2.5.5), and
+ * a minimum text size floor. Static designs can't prove runtime behavior,
+ * so the score covers only this subset (the report says so).
  */
 
 interface RGB {
@@ -46,6 +47,9 @@ export interface WcagIssue {
   /** e.g. "4.5:1" or "44×44px". */
   required?: string;
   fix: string;
+  /** AGU-60: true = meets AA but falls short of a best practice; does not
+      count against the score. */
+  advisory?: boolean;
 }
 
 export interface WcagResult {
@@ -76,7 +80,10 @@ const solidColorOf = (fills: ScannableNode['fills']): RGB | null => {
 
 const INTERACTIVE_NAME = /\b(button|btn|link|input|tab|chip|toggle|checkbox|switch|cta|icon.?button)\b/i;
 
-const MIN_TARGET_PX = 44;
+/** WCAG 2.2 AA floor (SC 2.5.8 Target Size Minimum). */
+const AA_TARGET_PX = 24;
+/** Best practice: WCAG AAA (SC 2.5.5) and Apple HIG both say 44. */
+const BEST_TARGET_PX = 44;
 const MIN_TEXT_PX = 12;
 
 export function scanWcag(root: ScannableNode): WcagResult {
@@ -126,14 +133,31 @@ export function scanWcag(root: ScannableNode): WcagResult {
 
     const interactive = node.hasReactions === true || INTERACTIVE_NAME.test(node.name);
     if (interactive && typeof node.width === 'number' && typeof node.height === 'number') {
-      check(node.width >= MIN_TARGET_PX && node.height >= MIN_TARGET_PX, () => ({
+      const width = node.width;
+      const height = node.height;
+      const measured = `${Math.round(width)}×${Math.round(height)}px`;
+      const meetsAA = width >= AA_TARGET_PX && height >= AA_TARGET_PX;
+      check(meetsAA, () => ({
         nodeId: node.id,
         nodeName: node.name,
         check: 'target-size',
-        measured: `${Math.round(node.width!)}×${Math.round(node.height!)}px`,
-        required: `${MIN_TARGET_PX}×${MIN_TARGET_PX}px`,
-        fix: `Enlarge the touch target to at least ${MIN_TARGET_PX}×${MIN_TARGET_PX}px (WCAG 2.5.8).`
+        measured,
+        required: `${AA_TARGET_PX}×${AA_TARGET_PX}px`,
+        fix: `Enlarge the touch target to at least ${AA_TARGET_PX}×${AA_TARGET_PX}px (WCAG 2.2 AA, SC 2.5.8).`
       }));
+      // AGU-60: between the AA floor and 44px, surface a non-scoring
+      // advisory - the target complies, but comfortable touch says grow it.
+      if (meetsAA && (width < BEST_TARGET_PX || height < BEST_TARGET_PX)) {
+        issues.push({
+          nodeId: node.id,
+          nodeName: node.name,
+          check: 'target-size',
+          advisory: true,
+          measured,
+          required: `${BEST_TARGET_PX}×${BEST_TARGET_PX}px`,
+          fix: `Meets AA - consider at least ${BEST_TARGET_PX}×${BEST_TARGET_PX}px (WCAG AAA 2.5.5 / Apple HIG) for comfortable touch.`
+        });
+      }
     }
 
     const ownFill = solidColorOf(node.fills);

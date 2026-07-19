@@ -94,7 +94,7 @@ auto-fix/re-link, multi-screen batch runs, historical score trends, and report e
 | **DS ingestion** | Read **enabled published library** variables/styles + local components. | Read an **external DS file by URL** via Figma REST API + token. | Must (MVP) / Should (Adv) |
 | **Consistency scan** | Detect off-system layers; score + violation list. | Custom rules / severity weights. | Must (MVP) / Could (Adv) |
 | **DS recommendations** | Suggest closest matching DS component/token. | One-click auto-fix / re-link. | Must (MVP) / Should (Adv) |
-| **Accessibility (WCAG 2.2)** | Contrast, touch target (44×44), text sizing — design-checkable subset. | Focus-order annotation, expanded criteria. | Must (MVP) / Should (Adv) |
+| **Accessibility (WCAG 2.2)** | Contrast, touch target (24×24 AA floor per SC 2.5.8; 44×44 AAA/HIG advisory per SC 2.5.5), text sizing — design-checkable subset. | Focus-order annotation, expanded criteria. | Must (MVP) / Should (Adv) |
 | **Heuristic eval (Nielsen 10)** | AI-vision scoring; per-heuristic + overall UHS; recs when non-compliant. | Trend tracking, benchmarks. | Must (MVP) / Could (Adv) |
 | **AI settings (BYO key)** | Multi-provider selector, key entry, Test Connection, clientStorage, error states. | Team/shared config. | Must (MVP) / Should (Adv) |
 | **Reporting** | In-plugin unified report (3 scores + lists + recs). | Export (PDF/CSV), history. | Must (MVP) / Should (Adv) |
@@ -133,7 +133,7 @@ auto-fix/re-link, multi-screen batch runs, historical score trends, and report e
 ### FR-06: WCAG 2.2 Accessibility Checks — Must (MVP)
 *   **Acceptance Criteria:**
     *   *Given* the screen is scanned, *When* a text/background pair falls below its required ratio, *Then* it is listed with the measured ratio, required ratio, and a suggested fix.
-    *   *Given* an interactive element is smaller than 44×44px, *Then* it is flagged with its measured size.
+    *   *Given* an interactive element is smaller than 24×24px, *Then* it is flagged as a WCAG 2.2 AA failure (SC 2.5.8) with its measured size; *Given* it measures 24–43px, *Then* a non-scoring best-practice advisory suggests ≥ 44×44px (WCAG AAA 2.5.5 / Apple HIG).
     *   *Given* the report renders, *Then* it states clearly that the score covers the design-checkable subset of WCAG 2.2 AA, not runtime behaviors.
 
 ### FR-07: Heuristic (Nielsen 10) AI Evaluation — Must (MVP)
@@ -162,7 +162,7 @@ auto-fix/re-link, multi-screen batch runs, historical score trends, and report e
 ## 7. UX/UI & Design Standards
 
 *   **Design tokens:** `design/tokens.css` (dark theme, WCAG 2.2 AA verified). Base font Inter.
-*   **Accessibility Mandate:** The plugin UI must itself align with **WCAG 2.2 AA** — contrast ≥ 4.5:1, full keyboard navigation, and ≥ 44×44px touch targets.
+*   **Accessibility Mandate:** The plugin UI must itself align with **WCAG 2.2 AA** — contrast ≥ 4.5:1, full keyboard navigation, and touch targets at the 44×44px best practice (AA requires 24×24 per SC 2.5.8; we hold our own UI to the AAA/HIG figure).
 *   **Flow:** Open plugin → DS ingestion → inspection (Continue) → screen selection → evaluate → progress state → unified report → (settings reachable throughout).
 
 ---

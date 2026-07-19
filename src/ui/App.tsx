@@ -1541,9 +1541,15 @@ function EvaluateReport(props: {
         category: 'accessibility',
         nodeId: issue.nodeId,
         title: issue.nodeName,
-        chip: 'WCAG 2.2',
+        // AGU-60: advisories meet AA - label them as best practice, not
+        // as WCAG failures.
+        chip: issue.advisory ? 'Best practice' : 'WCAG 2.2',
         chipTone: 'warn',
-        detail: issue.measured ? `Measured ${issue.measured} - needs ≥ ${issue.required}.` : null,
+        detail: issue.measured
+          ? issue.advisory
+            ? `Measured ${issue.measured} - meets AA; best practice ≥ ${issue.required}.`
+            : `Measured ${issue.measured} - needs ≥ ${issue.required}.`
+          : null,
         recommendation: issue.fix
       });
     }
