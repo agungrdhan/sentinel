@@ -167,12 +167,30 @@ describe('scanConsistency (FR-04 / AGU-8)', () => {
   });
 
   describe('detached components', () => {
-    test('detached instance is flagged', () => {
-      const result = scanConsistency(node({ name: 'Button', type: 'FRAME', detached: true }));
+    test('a detached instance inside the screen is flagged', () => {
+      const result = scanConsistency(
+        frame([node({ name: 'Button', type: 'FRAME', detached: true })])
+      );
       expect(result.violations[0]).toMatchObject({
         nodeName: 'Button',
         property: 'Detached component'
       });
+    });
+
+    // AGU-59: the evaluated root is the subject of the scan, not a design
+    // decision inside it - owners detach full-page template instances just
+    // to make the screen readable, and that must not be flagged.
+    test('the evaluated root frame itself is never flagged as detached', () => {
+      const result = scanConsistency(
+        frame([node({ name: 'Child', type: 'FRAME', detached: true })], {
+          name: 'Edit Account Info',
+          detached: true
+        })
+      );
+      const detachedNames = result.violations
+        .filter((v) => v.property === 'Detached component')
+        .map((v) => v.nodeName);
+      expect(detachedNames).toEqual(['Child']);
     });
   });
 

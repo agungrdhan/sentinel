@@ -1565,10 +1565,11 @@ function EvaluateReport(props: {
 
   const visibleIssues = filter ? issues.filter((issue) => issue.category === filter) : issues;
 
-  // AGU-53: the redline note combines what's wrong with what to do.
+  // AGU-53/AGU-59: the annotation line pairs what's wrong with a clearly
+  // highlighted suggestion - "… — **Tip:** *Use spacing/4 (4)*".
   const remarkMessage = (issue: MergedIssue) => {
     const head = issue.detail ? `${issue.chip}: ${issue.detail}` : issue.chip;
-    return issue.recommendation ? `${head} — ${issue.recommendation}` : head;
+    return issue.recommendation ? `${head} — **Tip:** *${issue.recommendation}*` : head;
   };
   const remarkItems = (list: MergedIssue[]) =>
     list.flatMap((issue) =>
