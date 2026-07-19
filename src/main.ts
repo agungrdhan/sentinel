@@ -1262,21 +1262,34 @@ async function locateIssueNode(nodeId: string): Promise<void> {
  */
 async function drawRemarks(items: RemarkItem[]): Promise<void> {
   try {
-    let annotated = 0;
-    let missing = 0;
+    // A node holds ONE plugin annotation - writing per issue would keep
+    // only the last (the owner's Switch showed 1 of its 4 paddings). Group
+    // every message for the same layer into a single annotation.
+    const messagesByNode = new Map<string, string[]>();
     for (const item of items) {
-      const node = (await figma.getNodeByIdAsync(item.nodeId)) as SceneNode | null;
+      const list = messagesByNode.get(item.nodeId) ?? [];
+      list.push(item.message);
+      messagesByNode.set(item.nodeId, list);
+    }
+
+    let annotatedNodes = 0;
+    let annotatedIssues = 0;
+    let missing = 0;
+    for (const [nodeId, messages] of messagesByNode) {
+      const node = (await figma.getNodeByIdAsync(nodeId)) as SceneNode | null;
       if (!node || node.removed) {
         missing += 1;
         continue;
       }
+      const body = messages.length === 1 ? messages[0] : messages.map((m) => `- ${m}`).join('\n');
       (node as SceneNode & { annotations: { labelMarkdown: string }[] }).annotations = [
-        { labelMarkdown: `**${node.name}**\n\n${item.message}` }
+        { labelMarkdown: `**${node.name}**\n\n${body}` }
       ];
-      annotated += 1;
+      annotatedNodes += 1;
+      annotatedIssues += messages.length;
     }
 
-    if (annotated === 0) {
+    if (annotatedNodes === 0) {
       post({
         type: 'remarks:result',
         ok: false,
@@ -1290,7 +1303,7 @@ async function drawRemarks(items: RemarkItem[]): Promise<void> {
     post({
       type: 'remarks:result',
       ok: true,
-      message: `${annotated} annotation${annotated === 1 ? '' : 's'} added - open the Annotation (Y) tool to review.`
+      message: `${annotatedIssues} issue${annotatedIssues === 1 ? '' : 's'} annotated across ${annotatedNodes} layer${annotatedNodes === 1 ? '' : 's'} - open the Annotation (Y) tool to review.`
     });
   } catch (error) {
     // Most likely: the annotations API isn't available on this file/plan.

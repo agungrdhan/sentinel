@@ -1692,7 +1692,12 @@ function EvaluateReport(props: {
                   className="btn btn-mini issue-draw"
                   onClick={(event) => {
                     event.stopPropagation();
-                    send({ type: 'remarks:draw', items: remarkItems([issue]) });
+                    // A layer's annotation always carries ALL of its issues -
+                    // annotating one card must not drop the node's siblings.
+                    send({
+                      type: 'remarks:draw',
+                      items: remarkItems(issues.filter((other) => other.nodeId === issue.nodeId))
+                    });
                   }}
                 >
                   Annotate
