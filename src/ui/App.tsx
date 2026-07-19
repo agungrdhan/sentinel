@@ -1579,10 +1579,15 @@ function EvaluateReport(props: {
   };
   const remarkItems = (list: MergedIssue[]) =>
     list.flatMap((issue) =>
-      issue.category === 'consistency' && issue.nodeId
-        ? [{ nodeId: issue.nodeId, message: remarkMessage(issue) }]
-        : []
+      issue.nodeId ? [{ nodeId: issue.nodeId, message: remarkMessage(issue) }] : []
     );
+  // AGU-62: a layer's annotation always carries ALL of its issues across
+  // categories - annotating from one tab must not erase the other tab's
+  // findings on the same node.
+  const withNodeSiblings = (list: MergedIssue[]) => {
+    const nodeIds = new Set(list.flatMap((issue) => (issue.nodeId ? [issue.nodeId] : [])));
+    return issues.filter((issue) => issue.nodeId && nodeIds.has(issue.nodeId));
+  };
   const drawableCount = remarkItems(visibleIssues).length;
 
   const locate = (issue: MergedIssue) => {
@@ -1644,12 +1649,15 @@ function EvaluateReport(props: {
             : `${visibleIssues.length} Issues Detected`}
       </p>
 
-      {/* AGU-53: bulk redlines for the consistency findings in view. */}
-      {filter === 'consistency' && drawableCount > 0 && (
+      {/* AGU-53/AGU-62: bulk annotations for the layer-bound findings in
+          view (consistency + accessibility; heuristics are screen-level). */}
+      {(filter === 'consistency' || filter === 'accessibility') && drawableCount > 0 && (
         <div className="remarks-bar">
           <button
             className="btn btn-mini"
-            onClick={() => send({ type: 'remarks:draw', items: remarkItems(visibleIssues) })}
+            onClick={() =>
+              send({ type: 'remarks:draw', items: remarkItems(withNodeSiblings(visibleIssues)) })
+            }
           >
             Annotate all issues in Figma
           </button>
@@ -1694,17 +1702,12 @@ function EvaluateReport(props: {
               </div>
               {issue.detail && <p className="issue-detail">{issue.detail}</p>}
               {issue.recommendation && <p className="issue-rec">{issue.recommendation}</p>}
-              {issue.category === 'consistency' && issue.nodeId && (
+              {issue.nodeId && (
                 <button
                   className="btn btn-mini issue-draw"
                   onClick={(event) => {
                     event.stopPropagation();
-                    // A layer's annotation always carries ALL of its issues -
-                    // annotating one card must not drop the node's siblings.
-                    send({
-                      type: 'remarks:draw',
-                      items: remarkItems(issues.filter((other) => other.nodeId === issue.nodeId))
-                    });
+                    send({ type: 'remarks:draw', items: remarkItems(withNodeSiblings([issue])) });
                   }}
                 >
                   Annotate
