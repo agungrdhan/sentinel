@@ -19,6 +19,7 @@ export interface FigmaLikeNode {
   textStyleId?: string | symbol;
   cornerRadius?: number | symbol;
   layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID';
+  primaryAxisAlignItems?: string;
   itemSpacing?: number;
   paddingLeft?: number;
   paddingRight?: number;
@@ -72,6 +73,7 @@ export function toScannable(
     textStyleId: demix(node.textStyleId),
     cornerRadius: demix(node.cornerRadius),
     layoutMode: node.layoutMode,
+    primaryAxisAlignItems: node.primaryAxisAlignItems,
     itemSpacing: node.itemSpacing,
     paddingLeft: node.paddingLeft,
     paddingRight: node.paddingRight,

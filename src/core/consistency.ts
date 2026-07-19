@@ -93,6 +93,9 @@ export function scanConsistency(root: ScannableNode): ConsistencyResult {
         ['paddingBottom', 'Padding bottom']
       ];
       for (const [key, label] of spacing) {
+        // AGU-58: spacing "Auto" (space-between) still reports the last
+        // numeric itemSpacing, but the value is inert - not a decision.
+        if (key === 'itemSpacing' && node.primaryAxisAlignItems === 'SPACE_BETWEEN') continue;
         const value = node[key];
         if (typeof value !== 'number' || value <= 0) continue;
         if (vars[key]) pass();

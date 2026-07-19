@@ -71,6 +71,8 @@ export interface ScannableNode {
   textStyleId?: string | typeof MIXED;
   cornerRadius?: number | typeof MIXED;
   layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL' | 'GRID';
+  /** AGU-58: SPACE_BETWEEN means spacing is "Auto" - itemSpacing is inert. */
+  primaryAxisAlignItems?: string;
   itemSpacing?: number;
   paddingLeft?: number;
   paddingRight?: number;
