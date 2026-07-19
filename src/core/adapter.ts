@@ -30,6 +30,7 @@ export interface FigmaLikeNode {
   detachedInfo?: unknown;
   width?: number;
   height?: number;
+  absoluteBoundingBox?: { x: number; y: number; width: number; height: number } | null;
   fontSize?: number | symbol;
   fontWeight?: number | symbol;
   reactions?: readonly unknown[];
@@ -82,6 +83,7 @@ export function toScannable(
     boundVariables: node.boundVariables,
     detached: node.detachedInfo != null,
     width: node.width,
+    absoluteBox: node.absoluteBoundingBox ?? undefined,
     height: node.height,
     fontSize: demix(node.fontSize),
     fontWeight: demix(node.fontWeight),

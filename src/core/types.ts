@@ -85,6 +85,9 @@ export interface ScannableNode {
   /* Geometry / typography / interactivity - used by the WCAG scan (FR-06). */
   width?: number;
   height?: number;
+  /** AGU-63: absolute canvas bounds - lets WCAG contrast find the shape a
+      text visually sits on, not just its containing ancestor. */
+  absoluteBox?: { x: number; y: number; width: number; height: number } | null;
   fontSize?: number | typeof MIXED;
   fontWeight?: number | typeof MIXED;
   /** True when the node has prototype reactions (interactive). */

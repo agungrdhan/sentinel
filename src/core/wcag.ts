@@ -86,6 +86,11 @@ const AA_TARGET_PX = 24;
 const BEST_TARGET_PX = 44;
 const MIN_TEXT_PX = 12;
 
+interface PaintedRegion {
+  box: { x: number; y: number; width: number; height: number };
+  color: RGB;
+}
+
 export function scanWcag(root: ScannableNode): WcagResult {
   const issues: WcagIssue[] = [];
   let total = 0;
@@ -97,13 +102,38 @@ export function scanWcag(root: ScannableNode): WcagResult {
     else issues.push(issue());
   };
 
-  const visit = (node: ScannableNode, background: RGB | null) => {
+  // AGU-63: text often sits ON an overlapping sibling shape (an ellipse
+  // can't have children), so the ancestor chain alone infers the wrong
+  // background. Every solid-filled non-text node visited so far is a
+  // painted region (document order ≈ z-order); a text's effective
+  // background is the most recent region containing its center.
+  const painted: PaintedRegion[] = [];
+  const backgroundAt = (box: ScannableNode['absoluteBox']): RGB | null => {
+    if (!box) return null;
+    const cx = box.x + box.width / 2;
+    const cy = box.y + box.height / 2;
+    for (let i = painted.length - 1; i >= 0; i -= 1) {
+      const region = painted[i];
+      if (
+        cx >= region.box.x &&
+        cx <= region.box.x + region.box.width &&
+        cy >= region.box.y &&
+        cy <= region.box.y + region.box.height
+      ) {
+        return region.color;
+      }
+    }
+    return null;
+  };
+
+  const visit = (node: ScannableNode, inherited: RGB | null) => {
     if (node.visible === false) return;
 
     if (node.type === 'TEXT') {
       const textColor = solidColorOf(node.fills);
       const fontSize = typeof node.fontSize === 'number' ? node.fontSize : null;
       const fontWeight = typeof node.fontWeight === 'number' ? node.fontWeight : 400;
+      const background = backgroundAt(node.absoluteBox) ?? inherited;
 
       // Contrast is only checkable with a resolvable text/background pair.
       if (textColor && background && fontSize !== null) {
@@ -161,7 +191,10 @@ export function scanWcag(root: ScannableNode): WcagResult {
     }
 
     const ownFill = solidColorOf(node.fills);
-    const childBackground = node.type === 'TEXT' ? background : (ownFill ?? background);
+    if (node.type !== 'TEXT' && ownFill && node.absoluteBox) {
+      painted.push({ box: node.absoluteBox, color: ownFill });
+    }
+    const childBackground = node.type === 'TEXT' ? inherited : (ownFill ?? inherited);
     for (const child of node.children ?? []) visit(child, childBackground);
   };
 

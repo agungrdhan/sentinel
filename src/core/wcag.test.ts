@@ -64,6 +64,58 @@ describe('WCAG 2.2 checks (FR-06 / AGU-10)', () => {
       expect(result.passedChecks).toBeGreaterThan(0);
     });
 
+    // AGU-63: text often sits ON an overlapping sibling shape (an ellipse
+    // can't have children) - the background must come from the topmost
+    // painted region under the text, not just the ancestor chain.
+    test('text over an overlapping sibling shape is checked against that shape', () => {
+      const TEAL = { r: 0.24, g: 0.76, b: 0.71 };
+      const result = scanWcag(
+        screen(
+          [
+            node({
+              id: '5:1',
+              name: 'Bubble',
+              type: 'ELLIPSE',
+              fills: solid(TEAL),
+              absoluteBox: { x: 100, y: 100, width: 200, height: 120 }
+            }),
+            text({
+              fills: solid(GRAY),
+              absoluteBox: { x: 150, y: 140, width: 100, height: 20 }
+            })
+          ],
+          { fills: solid(BLACK), absoluteBox: { x: 0, y: 0, width: 400, height: 800 } }
+        )
+      );
+      // Gray on teal fails; against the black frame it would have passed.
+      expect(result.issues).toHaveLength(1);
+      expect(result.issues[0]).toMatchObject({ check: 'contrast' });
+    });
+
+    test('text outside any sibling shape falls back to the ancestor background', () => {
+      const TEAL = { r: 0.24, g: 0.76, b: 0.71 };
+      const result = scanWcag(
+        screen(
+          [
+            node({
+              id: '5:2',
+              name: 'Bubble',
+              type: 'ELLIPSE',
+              fills: solid(TEAL),
+              absoluteBox: { x: 100, y: 100, width: 200, height: 120 }
+            }),
+            text({
+              fills: solid(WHITE),
+              absoluteBox: { x: 10, y: 700, width: 100, height: 20 }
+            })
+          ],
+          { fills: solid(BLACK), absoluteBox: { x: 0, y: 0, width: 400, height: 800 } }
+        )
+      );
+      // White on the black frame passes; teal never applies.
+      expect(result.issues).toHaveLength(0);
+    });
+
     test('background comes from the nearest filled ancestor', () => {
       const result = scanWcag(
         screen([
